@@ -21,6 +21,15 @@ globalThis.Collection = (() => {
     return /^\d+$/.test(id) ? id : null;
   }
 
+  async function imageLinks(store,batchId,scope) {
+    const assets=Insights.plan(scope);
+    const records=await store.get(assets.map(a=>imageRef(batchId,a.url)));
+    return assets.map(({path,url})=>{
+      const row=records[imageRef(batchId,url)];
+      return {path,source:url,name:row?.name,hostedUrl:row?.url||null,error:row?.error};
+    });
+  }
+
   async function read(store, options) {
     const name = key(options);
     const job = (await store.get(name))[name];
@@ -42,14 +51,7 @@ globalThis.Collection = (() => {
     const result = {...metadata, stats, products};
     if (globalThis.Insights) {
       result.analysis = Insights.analyze(result);
-      if (job.picRequested) {
-        const assets=Insights.plan(result);
-        const records=await store.get(assets.map(a=>imageRef(job.batchId,a.url)));
-        result.picui=assets.map(({path,url})=>{
-          const row=records[imageRef(job.batchId,url)];
-          return {path,source:url,name:row?.name,hostedUrl:row?.url||null,error:row?.error};
-        });
-      }
+      if (job.picRequested) result.picui = await imageLinks(store,job.batchId,result);
     }
     return result;
   }
@@ -105,7 +107,7 @@ globalThis.Collection = (() => {
         job.page = page;
         await save(changes);
         if (!job.collectDetail && onProduct) {
-          for (const row of Object.values(changes)) await onProduct(job.batchId,row.id,false);
+          for (const row of Object.values(changes)) await onProduct(job.batchId,row.id,false,row);
         }
       }
       if (job.page < job.startPage) throw Error('未到达起始页或批次，请检查范围和页面加载情况');
@@ -166,7 +168,7 @@ globalThis.Collection = (() => {
             const k=(isRelated?relatedKey:rowKey)(job,item.id);
             await store.set({[k]:row});
             progress(++completed,items.length,label);
-            if (onProduct && row.status==='success') await onProduct(job.batchId,row.id,isRelated);
+            if (onProduct && row.status==='success') await onProduct(job.batchId,row.id,isRelated,row);
           } catch(e) { fatal=e; }
         }
       }
@@ -209,9 +211,8 @@ globalThis.Collection = (() => {
 
   function endpoint(value) {
     const url = new URL(value);
-    const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-    if (url.username || url.password || !(url.protocol === 'https:' || (local && url.protocol === 'http:')))
-      throw Error('请使用 HTTPS 或本机 HTTP 地址，不能包含用户名密码');
+    if (url.username || url.password || !['https:', 'http:'].includes(url.protocol))
+      throw Error('请使用 HTTP 或 HTTPS 地址，不能包含用户名密码');
     return url;
   }
 
@@ -227,5 +228,5 @@ globalThis.Collection = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
-  return {key, rowKey, relatedKey, imageRef, imageName, validateRange, productId, run, read, endpoint, archive, download};
+  return {key, rowKey, relatedKey, imageRef, imageLinks, imageName, validateRange, productId, run, read, endpoint, archive, download};
 })();

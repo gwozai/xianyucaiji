@@ -147,7 +147,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const {address,enabled} = hookSettings();
     $('hookRow').hidden = $('forgetHook').hidden = !address;
     $('autoHook').checked = !!enabled;
-    $('hookHost').textContent = address ? new URL(address).host : '';
+    $('hookHost').textContent = address ? (address.startsWith('http:') ? 'HTTP 明文 · ' : '') + new URL(address).host : '';
     $('hook').placeholder = address ? '已保存，输入新地址可替换' : 'https://…/webhook/…';
     $('hookStatus').textContent = address ? '已保存 · ' + $('hookHost').textContent + (enabled ? ' · 自动推送已开启' : ' · 已暂停') : '';
   }
@@ -159,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
       localStorage.setItem(hookKey, JSON.stringify({address,enabled:true}));
       $('hook').value = '';
       renderHook();
-    } catch { $('hookStatus').textContent = '请检查 HTTPS 或本机 HTTP 地址和存储权限'; }
+    } catch { $('hookStatus').textContent = '请检查 HTTP 或 HTTPS 地址和存储权限'; }
   };
   $('autoHook').onchange = () => {
     localStorage.setItem(hookKey, JSON.stringify({...hookSettings(),enabled:$('autoHook').checked}));

@@ -74,7 +74,10 @@ test('详情写入中断后不重复获取已落盘的记录', async () => {
 
 test('限制目标地址', () => {
   assert.equal(productId('https://goofish.com.example.com/item?id=1'), null);
-  assert.throws(() => endpoint('http://example.com'));
+  assert.equal(endpoint('http://example.com:5678/hook').port,'5678');
+  assert.equal(endpoint('http://192.168.1.10/hook').hostname,'192.168.1.10');
+  assert.throws(() => endpoint('ftp://example.com'));
+  assert.throws(() => endpoint('http://user:pass@example.com'));
   assert.throws(() => endpoint('https://u:p@example.com'));
   assert.equal(endpoint('http://localhost:5678/hook').port,'5678');
 });
@@ -319,4 +322,20 @@ test('单件详情及推荐通知排除失败记录，恢复后只通知新成�
   env.detail=async()=>({status:'success'});
   await run({...task,mode:'resume'},env);
   assert.deepEqual(events,[['123',false],['1',true],['2',true]]);
+});
+
+test('逐件图床结果仅含当前商品，保留失败信息且不泄露删除密钥',async()=>{
+  const {store}=fixture();
+  const batch='demo';
+  await store.set({
+    [Collection.imageRef(batch,'cover')]:{url:'https://example.org/1',key:'private',name:'xianyu_1.jpg'},
+    [Collection.imageRef(batch,'detail')]:{error:'HTTP 503'},
+    [Collection.imageRef(batch,'other')]:{url:'https://example.org/2'}
+  });
+  const links=await Collection.imageLinks(store,batch,{products:[{id:'123',coverImage:'cover',detailImages:['detail']}]});
+  assert.deepEqual(links.map(p=>p.path),['products/123/cover','products/123/detail/1']);
+  assert.equal(links[0].hostedUrl,'https://example.org/1');
+  assert.equal(links[1].hostedUrl,null);
+  assert.equal(links[1].error,'HTTP 503');
+  assert.ok(!JSON.stringify(links).includes('private'));
 });

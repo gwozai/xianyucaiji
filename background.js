@@ -50,7 +50,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         return postBatch(target.address, {
           event:'product.saved', batchId:job.batchId, keyword:job.keyword,
           seller:job.seller && {id:job.seller.id,name:job.seller.name},
-          products:[product]
+          products:[product],
+          picui:job.picRequested ? await Collection.imageLinks(chrome.storage.local,job.batchId,{products:[product]}) : undefined
         });
       }
       await chrome.storage.session.remove(token);

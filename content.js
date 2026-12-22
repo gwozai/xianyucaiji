@@ -206,24 +206,36 @@ async function* scanPages(limit, savedPage, delayMs) {
   }
 }
 
-async function uploadImages(result,ticket) {
-  const assets=[...new Map(Insights.plan(result).map(a=>[a.url,a])).values()];
-  let failed=0,stop;
-  for (const [i,asset] of assets.entries()) {
-    sendProgress(i+1,assets.length,'上传 PicUI 图片');
-    const ref=Collection.imageRef(result.batchId,asset.url);
-    if ((await chrome.storage.local.get(ref))[ref]?.url) continue;
-    try {
-      if (stop) throw Error(stop);
-      const response=await chrome.runtime.sendMessage({action:'uploadPic',asset,batchId:result.batchId,ticket});
-      if (response?.stop) stop=response.error;
-      if (!response?.ok) throw Error(response?.error||'图床未响应');
-    } catch(e) {
-      failed++;
-      await chrome.storage.local.set({[ref]:{error:e.message}});
+// Share uploads across concurrent detail workers, covers and gallery images.
+function createUploader(ticket) {
+  const attempted = new Set();
+  let queue = Promise.resolve(), failed = 0, stop;
+  async function upload(scope) {
+    const assets = Insights.plan(scope).filter(asset => {
+      if (attempted.has(asset.url)) return false;
+      attempted.add(asset.url);
+      return true;
+    });
+    for (const [i,asset] of assets.entries()) {
+      sendProgress(i+1,assets.length,'上传 PicUI 图片');
+      const ref=Collection.imageRef(scope.batchId,asset.url);
+      if ((await chrome.storage.local.get(ref))[ref]?.url) continue;
+      try {
+        if (stop) throw Error(stop);
+        const response=await chrome.runtime.sendMessage({action:'uploadPic',asset,batchId:scope.batchId,ticket});
+        if (response?.stop) stop=response.error;
+        if (!response?.ok) throw Error(response?.error||'图床未响应');
+      } catch(e) {
+        failed++;
+        await chrome.storage.local.set({[ref]:{error:e.message}});
+      }
     }
+    return 'PicUI 已上传 '+(attempted.size-failed)+' 张，失败 '+failed+' 张'+(stop?'，'+stop:'');
   }
-  return 'PicUI 已上传 '+(assets.length-failed)+' 张，失败 '+failed+' 张'+(stop?'，'+stop:'');
+  return scope => {
+    queue = queue.then(()=>upload(scope));
+    return queue;
+  };
 }
 
 async function execute(request) {
@@ -231,7 +243,9 @@ async function execute(request) {
   return navigator.locks.request(Collection.key(request), {ifAvailable: true}, async lock => {
     if (!lock) throw Error('该任务正在运行');
     let sent=0, failed=0;
-    async function pushProduct(batchId,productId,related) {
+    const uploadImages = request.uploadTicket && createUploader(request.uploadTicket);
+    async function pushProduct(batchId,productId,related,row) {
+      if (uploadImages) await uploadImages({batchId,products:[row]});
       try {
         const reply=await chrome.runtime.sendMessage({action:'deliver',token:request.token,batchId,productId,related});
         if (!reply?.status) throw Error(reply?.error || '未收到响应');
@@ -246,7 +260,7 @@ async function execute(request) {
     });
     const outputs = [];
     if (request.uploadTicket) {
-      outputs.push(await uploadImages(result,request.uploadTicket));
+      outputs.push(await uploadImages(result));
       result=await Collection.read(chrome.storage.local,request);
     }
     if (request.token) {
