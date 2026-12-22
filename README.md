@@ -10,6 +10,8 @@
 
 ![闲鱼采集器 v1.3.0 商家主页模式，已识别商家并选中全量采集、ZIP 图文档案和逐件采集商品详情](docs/images/seller-example.png)
 
+使用的图床：[PicUI](https://picui.cn/register?ref=AAAAAV54)
+
 ## 版本记录
 
 | 版本 | 主要功能 |
