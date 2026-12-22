@@ -1,12 +1,23 @@
 globalThis.Seller = (() => {
-  function parse(text) {
+  function parse(text, single = false) {
     const clean = text.replaceAll('\\:', ':').replaceAll('&amp;', '&');
     const raw = clean.match(/https?:\/\/[^\s「」【】。，]+/i)?.[0];
+    if (!raw && single) throw Error('请粘贴闲鱼商品链接或分享文字');
     if (!raw) throw Error('请粘贴闲鱼号分享口令或商家主页链接');
     const url = new URL(raw);
     if (url.username || url.password || url.port) throw Error('无效的分享地址');
     url.protocol = 'https:';
     if (url.hostname === 'm.tb.cn' && /^\/h\.[\w-]+$/.test(url.pathname)) return {short: url.href};
+    if (single) {
+      const share = url.hostname === 'pages.goofish.com' && url.pathname === '/sharexy';
+      const detail = /^(www\.|m\.)?(goofish\.com|idle\.fish)$/.test(url.hostname)
+        && /^\/(item|detail)(\/\d+)?\/?$/.test(url.pathname);
+      const id = url.searchParams.get('itemId') || url.searchParams.get('itemid') ||
+        url.searchParams.get('id') || url.pathname.match(/\/(\d+)\/?$/)?.[1];
+      if ((!share && !detail) || url.searchParams.get('bft') === 'personal' || !/^\d+$/.test(id))
+        throw Error('未识别为单件商品，请复制闲鱼网页版商品详情页链接');
+      return {id, url:'https://www.goofish.com/item?id=' + id};
+    }
     const id = url.searchParams.get('userId') || url.searchParams.get('userid');
     if (!['www.goofish.com/personal','goofish.com/personal','pages.goofish.com/sharexy'].includes(url.hostname + url.pathname)
       || !/^\d+$/.test(id) || (url.searchParams.has('bft') && url.searchParams.get('bft') !== 'personal'))
@@ -14,14 +25,19 @@ globalThis.Seller = (() => {
     return {id, url: 'https://www.goofish.com/personal?userId=' + id};
   }
 
-  async function resolve(text) {
-    const input = parse(text);
+  async function resolve(text, single = false) {
+    const input = parse(text, single);
     const label = text.match(/「([^」\n]+?)的闲鱼号/)?.[1] || '';
-    if (input.id) return {...input, label};
+    if (input.id) return single ? input : {...input, label};
     const response = await fetch(input.short, {credentials:'omit', signal:AbortSignal.timeout(10000)});
-    if (!response.ok) throw Error('短链访问失败，请改用网页版商家主页地址');
+    if (!response.ok) throw Error('短链访问失败，请改用网页版链接');
     const html = await response.text();
     const target = html.match(/\bvar\s+url\s*=\s*['"]([^'"]+)['"]/)?.[1] || response.url;
+    if (single) {
+      const item = parse(target.replaceAll('\\/', '/').replaceAll('\\u0026', '&'), true);
+      if (!item.id) throw Error('短链已失效，请复制网页版商品详情页链接');
+      return item;
+    }
     const seller = parse(target);
     if (!seller.id) throw Error('短链已失效，请粘贴网页版商家主页地址');
     return {...seller, label, shareUrl: input.short};

@@ -26,3 +26,10 @@ details{border-top:1px solid #e2e9eb;padding:10px 0;font-size:13px}summary{font-
 #relatedCount{display:inline-block;width:68px;margin:0 3px;padding:5px 7px}
 #relatedHint{display:block;margin:4px 0 12px}
 input:disabled{opacity:.55}
+.tokenActions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:8px 0 12px}
+.tokenActions button{font-size:12px;padding:6px 9px}
+.tokenActions button:disabled{cursor:default}
+#forgetToken{background:#fff0eb;color:#943621}
+
+.single .grid label:not(.format,.interval),.single > .toggle{display:none}
+#itemLink{font-size:13px;resize:none}

@@ -57,17 +57,27 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   const $ = id => document.getElementById(id);
-  let sellerMode = true, seller;
-  function setSource(active) {
+  let sellerMode = true, single = false, seller;
+  function setSource(active, itemMode = false) {
+    single = itemMode;
+    syncRelated();
+    document.querySelector('main').classList.toggle('single', single);
+    $('byItem').setAttribute('aria-pressed', String(single));
+    $('itemPanel').hidden = !single;
     if(sellerMode!==active) {
       pageCountInput.value = active ? 100 : 5;
       $('startPage').value = 1;
     }
     sellerMode = active;
     $('bySeller').setAttribute('aria-pressed', String(active));
-    $('byKeyword').setAttribute('aria-pressed', String(!active));
+    $('byKeyword').setAttribute('aria-pressed', String(!active && !single));
     $('sellerPanel').hidden = !active;
-    $('searchPanel').hidden = active;
+    $('searchPanel').hidden = active || single;
+    if (single) {
+      startButton.textContent = '采集这件商品';
+      $('status').textContent = '采集商品全文和详情图，不扫描商家主页';
+      return;
+    }
     $('begin').textContent = active ? '起始批次' : '起始页';
     $('limit').textContent = active ? '结束批次' : '结束页';
     startButton.textContent = active ? '采集商家商品' : '采集搜索结果';
@@ -82,6 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
     $('profile').href = seller.url;
   }
   $('bySeller').onclick = () => setSource(true);
+  $('byItem').onclick = () => setSource(false, true);
   $('byKeyword').onclick = () => setSource(false);
   $('share').oninput = () => display(null);
   async function identify() {
@@ -94,7 +105,14 @@ document.addEventListener('DOMContentLoaded', () => {
     log('已保存商家链接，可开始采集');
   }
   $('resolve').onclick = () => identify().catch(e => log(e.message));
-  function selection() {
+  async function selection() {
+    if (single) {
+      const text = $('itemLink').value;
+      const item = await Seller.resolve(text, true);
+      if (!single || text !== $('itemLink').value) throw Error('输入已变化，请重新采集');
+      $('itemLink').value = item.url;
+      return {item, keyword:'商品-' + item.id, collectDetail:true};
+    }
     if (sellerMode) {
       if (!seller) throw Error('请先识别商家');
       return {seller, keyword:'商家-' + seller.id, collectDetail: collectDetailCheckbox.checked};
@@ -105,15 +123,20 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function syncRelated() {
-    $('related').disabled=!collectDetailCheckbox.checked;
+    $('related').disabled=!single && !collectDetailCheckbox.checked;
     $('relatedCount').disabled=$('related').disabled || !$('related').checked;
     $('relatedHint').textContent=$('related').disabled ? '开启逐件详情后可追加推荐' :
-      $('related').checked ? '只追加一层，重复商品只采一次' : '仅采集原列表商品';
+      $('related').checked ? '只追加一层，重复商品只采一次' : single ? '仅采集链接中的商品' : '仅采集原列表商品';
   }
   $('related').onchange=collectDetailCheckbox.onchange=syncRelated;
+  const readPicToken=bindPicToken($('picToken'));
+  function resetTokenInput() {
+    $('picToken').value='';
+    $('picToken').dispatchEvent(new Event('input'));
+  }
   $('cloud').onchange = () => {
     $('credentials').hidden = !$('cloud').checked;
-    if (!$('cloud').checked) $('picToken').value='';
+    if (!$('cloud').checked) resetTokenInput();
   };
   $('manage').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('picui.html')});
   async function authorize(cloud=false) {
@@ -131,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function history(send,archive=false) {
     try {
-      const options = selection();
+      const options = await selection();
       const address = send ? await authorize() : null;
       const result = await Collection.read(chrome.storage.local, options);
       if (!result) throw Error('没有匹配的本地批次');
@@ -150,21 +173,26 @@ document.addEventListener('DOMContentLoaded', () => {
   $('sendLast').onclick = () => history(true);
 
   chrome.storage.local.get(['last','lastSeller']).then(async ({last,lastSeller}) => {
-    if (keywordInput.value || $('share').value) return;
+    if (single || keywordInput.value || $('share').value) return;
     if (lastSeller) {
       $('share').value = lastSeller.shareUrl || lastSeller.url;
       display(lastSeller);
     }
     if (!last || (last.seller && last.seller.id !== lastSeller?.id)) return;
-    setSource(!!last.seller);
-    if (!last.seller) keywordInput.value = last.keyword;
-    collectDetailCheckbox.checked = last.collectDetail;
-    $('related').checked=last.relatedLimit!==0;
-    $('relatedCount').value=last.relatedLimit || 10;
+    setSource(!!last.seller, !!last.item);
+    if (last.item) $('itemLink').value = last.item.url;
+    if (!last.item) {
+      if (!last.seller) keywordInput.value = last.keyword;
+      collectDetailCheckbox.checked = last.collectDetail;
+      pageCountInput.value = last.pageCount;
+      $('startPage').value = last.startPage || 1;
+    }
+    // Version 1.6.0 forced both values to zero for single items.
+    const legacyItem = last.item && last.delayMs === 0;
+    $('related').checked = legacyItem || last.relatedLimit !== 0;
+    $('relatedCount').value = last.relatedLimit || 10;
+    $('delay').value = (last.delayMs || 2000)/1000;
     syncRelated();
-    pageCountInput.value = last.pageCount;
-    $('startPage').value = last.startPage || 1;
-    $('delay').value = (last.delayMs ?? 2000)/1000;
     const name = Collection.key(last);
     const receipt = 'receipt:' + name;
     const saved = await chrome.storage.local.get([name, receipt]);
@@ -175,15 +203,15 @@ document.addEventListener('DOMContentLoaded', () => {
     if (saved[receipt]?.batchId === job.batchId) log(saved[receipt].message);
   });
 
-  async function openSource({keyword,seller}) {
-    const url = seller?.url || 'https://www.goofish.com/search?q=' + encodeURIComponent(keyword);
+  async function openSource({keyword,seller,item}) {
+    const url = item?.url || seller?.url || 'https://www.goofish.com/search?q=' + encodeURIComponent(keyword);
     const tab = await chrome.tabs.create({url, active: false});
     for (let i = 0; i < 100; i++) {
       await new Promise(resolve => setTimeout(resolve, 300));
       const current = await chrome.tabs.get(tab.id);
       if (current.status !== 'complete') continue;
       const loaded = new URL(current.url);
-      if (loaded.origin !== 'https://www.goofish.com' || (seller ? loaded.searchParams.get('userId') !== seller.id : loaded.searchParams.get('q') !== keyword)) continue;
+      if (loaded.origin !== 'https://www.goofish.com' || (item ? loaded.pathname !== '/item' || loaded.searchParams.get('id') !== item.id : seller ? loaded.searchParams.get('userId') !== seller.id : loaded.searchParams.get('q') !== keyword)) continue;
       try {
         if ((await chrome.tabs.sendMessage(tab.id, {action:'ping'}))?.status === 'ok') return tab.id;
       } catch {}
@@ -196,19 +224,21 @@ document.addEventListener('DOMContentLoaded', () => {
     startButton.disabled = true;
     try {
       const cloud = $('cloud').checked;
-      const secret = cloud ? $('picToken').value.trim() : '';
+      const secret = cloud ? readPicToken() : '';
       if (cloud && !secret) throw Error('请填入 PicUI Token');
       const address = ($('hook').value.trim() || cloud) ? await authorize(cloud) : null;
       if (sellerMode && !seller) await identify();
-      const options = selection();
-      const mode = $('mode').value;
-      const concurrentCount = $('concurrentCount').valueAsNumber;
-      let pageCount = pageCountInput.valueAsNumber;
-      let startPage = $('startPage').valueAsNumber;
+      const options = await selection();
+      const mode = options.item ? 'full' : $('mode').value;
+      const concurrentCount = options.item ? 1 : $('concurrentCount').valueAsNumber;
+      let pageCount = options.item ? 1 : pageCountInput.valueAsNumber;
+      let startPage = options.item ? 1 : $('startPage').valueAsNumber;
       const delayMs = $('delay').valueAsNumber * 1000;
       if (!delayMs || !$('delay').checkValidity()) throw Error('等待间隔为 0.5–120 秒，按 0.5 秒递增');
-      if (!$('concurrentCount').checkValidity() || !concurrentCount ||
-          !pageCountInput.checkValidity() || !pageCount) throw Error('页数应为 1–100，并发数为 1–5');
+      if (!options.item) {
+        if (!$('concurrentCount').checkValidity() || !concurrentCount ||
+            !pageCountInput.checkValidity() || !pageCount) throw Error('页数应为 1–100，并发数为 1–5');
+      }
       const exportType = $('exportType').value;
       const name = Collection.key(options);
       const previous = (await chrome.storage.local.get(name))[name];
@@ -234,7 +264,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (cloud) {
         uploadTicket=crypto.randomUUID();
         await chrome.storage.session.set({['picTicket:'+tabId]:{id:uploadTicket,secret}});
-        $('picToken').value='';
+        resetTokenInput();
         $('cloud').checked=false;
         $('credentials').hidden=true;
       }

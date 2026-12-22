@@ -6,8 +6,13 @@ input{margin:15px 0}output{text-align:left;color:#08685b}h2{font-size:16px;margi
 </style><main>
 <h1>PicUI 图片管理</h1>
 <p>仅显示此浏览器中由本插件上传的图片。删除后，图床链接将失效，本地文件不会被删除。</p>
-<input type="password" autocomplete="off" id="token" placeholder="PicUI Token · 仅本页使用" aria-label="PicUI Token">
+<input type="password" autocomplete="off" id="token" placeholder="输入 PicUI Token" aria-label="PicUI Token">
+<div class="tokenActions">
+<button type="button" id="saveToken" disabled>保存密钥</button>
+<button type="button" id="forgetToken" hidden>清除密钥</button>
+<small id="tokenHint" role="status"></small>
+</div>
 <label>手动添加图片<input type="file" id="file" accept="image/png,image/jpeg,image/webp,image/gif,image/avif"></label>
 <button id="upload">上传为私有图片</button> <button id="refresh">刷新本地记录</button>
 <output id="status" aria-live="polite"></output><h2 id="heading">上传记录</h2><section id="list"></section>
-</main><script src="picui.js"></script><script src="manager.js"></script></html>
+</main><script src="credentials.js"></script><script src="picui.js"></script><script src="manager.js"></script></html>

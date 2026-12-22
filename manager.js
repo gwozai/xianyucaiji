@@ -1,6 +1,7 @@
 const $=id=>document.getElementById(id);
+const readPicToken=bindPicToken($('token'));
 async function authorize() {
-  const token=$('token').value.trim();
+  const token=readPicToken();
   if (!token) throw Error('请填写 PicUI Token');
   if (!await chrome.permissions.request({origins:['https://picui.cn/*']})) throw Error('未授权访问 PicUI');
   return token;

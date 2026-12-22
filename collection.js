@@ -1,6 +1,6 @@
 // Shared by the search tab and the popup. Each keyword/mode owns one resumable batch.
 globalThis.Collection = (() => {
-  const key = ({keyword, collectDetail, seller}) => seller ? "seller:" + seller.id + ":" + !!collectDetail : 'job:' + JSON.stringify([keyword.trim(), !!collectDetail]);
+  const key = ({keyword, collectDetail, seller, item}) => item ? "item:" + item.id : seller ? "seller:" + seller.id + ":" + !!collectDetail : 'job:' + JSON.stringify([keyword.trim(), !!collectDetail]);
   const rowKey = (job, id) => key(job) + ':' + id;
 
   const relatedKey=(job,id)=>key(job)+':related:'+id;
@@ -60,7 +60,7 @@ globalThis.Collection = (() => {
     const resume = options.mode === 'resume';
     if (resume && !previous) throw Error('该关键词和采集模式没有断点');
     const job = resume ? previous : {
-      batchId: crypto.randomUUID(), ...(options.seller ? {seller:options.seller} : {}), keyword: options.keyword, collectDetail: !!options.collectDetail,
+      batchId: crypto.randomUUID(), ...(options.item ? {item:options.item} : {}), ...(options.seller ? {seller:options.seller} : {}), keyword: options.keyword, collectDetail: !!options.collectDetail,
       incremental: options.mode === 'incremental', pageCount: options.pageCount,
       page: 0, scanned: false, ids: [], skipped: [], finished: false
     };
@@ -76,7 +76,9 @@ globalThis.Collection = (() => {
     if (resume) await save();
     if (!job.scanned) {
       const known = new Set([...job.ids, ...job.skipped]);
-      for await (const {page, links, seller} of scan(job.pageCount, Math.max(job.page,job.startPage-1),job.delayMs)) {
+      const pages = job.item ? [{page:1, links:[job.item]}]
+        : scan(job.pageCount, Math.max(job.page,job.startPage-1),job.delayMs);
+      for await (const {page, links, seller} of pages) {
         if(page<job.startPage || page<=job.page) continue;
         if(page>job.pageCount) break;
         const unique = new Map();
@@ -211,7 +213,7 @@ globalThis.Collection = (() => {
 
   async function archive(result) {
     const response=await chrome.runtime.sendMessage({action:'archive',keyword:result.keyword,
-      seller:result.seller && {id:result.seller.id},collectDetail:result.collectDetail,batchId:result.batchId});
+      item:result.item, seller:result.seller && {id:result.seller.id},collectDetail:result.collectDetail,batchId:result.batchId});
     if(!response?.ok) throw Error(response?.error || '无法打开档案页');
   }
   function download(result) {

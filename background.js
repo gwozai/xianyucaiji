@@ -134,17 +134,23 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
         // 创建新标签页
         if (!Collection.productId(request.url)) throw Error('无效商品地址');
-        tab = await createTab(request.url);
-        activeTabs.add(tab.id);
+        // A single-item task already runs in the target tab. Leave it open for export.
+        const reuse = sender.tab?.url === request.url;
+        if (!reuse) {
+          tab = await createTab(request.url);
+          activeTabs.add(tab.id);
+        }
+        const tabId = reuse ? sender.tab.id : tab.id;
 
         // 等待页面完全加载
-        await waitForFullLoad(tab.id);
+        await waitForFullLoad(tabId);
 
         // 执行数据采集脚本
         const [result] = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          args:[related || null],
-          func: async (related) => {
+          target: { tabId },
+          args:[related || null, Collection.productId(request.url)],
+          func: async (related, expectedId) => {
+            if (Collection.productId(location.href) !== expectedId) throw Error('商品页面已切换，请重试');
             const selectors = {
               location: {
                 primary: '#content > div.item-container--yLJD5VZj > div.item-user-container--fbTUeNre > a > div > div.item-user-info-text--tKOlwunK > div.item-user-info-intro--ZN1A0_8Y > div:nth-child(1)',
@@ -230,6 +236,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               try { Object.assign(extra,await globalThis.Recommendations.collect(related)); }
               catch { extra.recommendationStatus='error'; }
             }
+            if (Collection.productId(location.href) !== expectedId) throw Error('商品页面已切换，请重试');
             return {...details, ...extra};
           }
         });

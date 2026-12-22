@@ -254,3 +254,43 @@ test('推荐列表按滚动更新，达到上限停止，无新增也能退出',
   assert.equal(stalled.recommendations.length,1);
   assert.ok(scrolls<=10);
 });
+
+test('单件商品保留长 ID，去除跟踪参数，拒绝商家和站外链接', async () => {
+  const id='1234567890123456789';
+  const target={id,url:item(id).url};
+  assert.deepEqual(await Seller.resolve('【闲鱼】'+target.url+'&spm=abc 「商品」',true),target);
+  assert.deepEqual(Seller.parse('https://pages.goofish.com/sharexy?bft=item&itemId='+id,true),target);
+  for(const link of ['https://www.goofish.com/personal?id=123','https://example.org/item?id=123','https://www.goofish.com/item?id=abc'])
+    assert.throws(()=>Seller.parse(link,true));
+});
+
+test('单件采集跳过列表和推荐，历史与同名关键词隔离',async () => {
+  const env=fixture();
+  const task={...options,relatedLimit:0,item:{id:'123',...item('123')},keyword:'商品-123',mode:'full',pageCount:1};
+  env.scan=()=>assert.fail('不应访问列表');
+  let feed;
+  env.detail=async (url,related)=>{feed=related;return {status:'success',description:'详情',detailImages:['a','b']}};
+  const result=await run(task,env);
+  assert.equal(feed,null);
+  assert.deepEqual(result.products.map(p=>p.id),['123']);
+  assert.equal(result.stats.related,0);
+  assert.deepEqual((await read(env.store,task)).products[0].detailImages,['a','b']);
+  assert.equal(await read(env.store,{...task,item:null}),null);
+});
+
+test('单件默认追加 10 件，排除自身和重复项，推荐商品不递归',async () => {
+  const env=fixture();
+  const task={...options,item:{id:'123',...item('123')},keyword:'商品-123',mode:'full',pageCount:1};
+  const calls=[];
+  env.detail=async (url,feed)=>{
+    calls.push([productId(url),feed?.limit]);
+    return {status:'success',recommendations:[item('123'),item('1'),...Array.from({length:12},(_,i)=>item(i+1))]};
+  };
+  const result=await run(task,env);
+  assert.deepEqual(calls[0],['123',10]);
+  assert.equal(calls.length,11);
+  assert.ok(calls.slice(1).every(([,limit])=>limit===undefined));
+  assert.equal(result.stats.related,10);
+  assert.equal(new Set(result.products.map(p=>p.id)).size,11);
+  assert.deepEqual(result.products[1].recommendedBy,['123']);
+});

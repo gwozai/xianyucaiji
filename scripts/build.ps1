@@ -46,6 +46,7 @@ function Copy-FilesToTarget([string]$targetDir) {
     "picui.js",
     "picui.html",
     "manager.js",
+    "credentials.js",
     "exporters.js",
     "webhook.js",
     "content.js",
@@ -69,6 +70,7 @@ function Copy-FilesToTarget([string]$targetDir) {
   $imageDir = Join-Path $targetDir "docs/images"
   New-Item -ItemType Directory -Force -Path $imageDir | Out-Null
   Copy-Item (Join-Path $projectRoot "docs/images/seller-example.png") -Destination $imageDir -Force
+  Copy-Item (Join-Path $projectRoot "docs/images/item-example.png") -Destination $imageDir -Force
 
   $iconsSrc = Join-Path $projectRoot "icons"
   if (Test-Path $iconsSrc) {
