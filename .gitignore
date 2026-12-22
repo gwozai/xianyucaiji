@@ -1,0 +1,6 @@
+.DS_Store
+dist/
+docs/images/seller-popup.png
+release/*1.0.0-*.zip
+release/*1.1.0-*.zip
+release/*1.2.0-*.zip

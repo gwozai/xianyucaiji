@@ -52,7 +52,6 @@ function Copy-FilesToTarget([string]$targetDir) {
     "privacy.html",
     "xlsx-lite.js",
     "icon.svg",
-    "docs",
     "README.md"
   )
 
@@ -62,6 +61,10 @@ function Copy-FilesToTarget([string]$targetDir) {
       Copy-Item $src -Destination $targetDir -Recurse -Force
     }
   }
+
+  $imageDir = Join-Path $targetDir "docs/images"
+  New-Item -ItemType Directory -Force -Path $imageDir | Out-Null
+  Copy-Item (Join-Path $projectRoot "docs/images/seller-example.png") -Destination $imageDir -Force
 
   $iconsSrc = Join-Path $projectRoot "icons"
   if (Test-Path $iconsSrc) {

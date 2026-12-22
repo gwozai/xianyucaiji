@@ -8,20 +8,16 @@
 
 粘贴分享口令，点击「识别」并核对商家 ID。要保存商品全文和配图，请勾选「逐件采集商品详情」，选择「ZIP · 图文档案」，再点击「采集商家商品」。
 
-![闲鱼采集器 v1.3.0 商家主页模式，已识别商家并选中全量采集、ZIP 图文档案和逐件采集商品详情](docs/images/seller-popup.png)
+![闲鱼采集器 v1.3.0 商家主页模式，已识别商家并选中全量采集、ZIP 图文档案和逐件采集商品详情](docs/images/seller-example.png)
 
-## 项目来源与署名
-
-本项目是基于 **[webxiaoyou](https://github.com/webxiaoyou)** 的 [webxiaoyou/xianyucaiji](https://github.com/webxiaoyou/xianyucaiji) 二次开发的本地版本。修改基于上游提交 [`e2e6363`](https://github.com/webxiaoyou/xianyucaiji/tree/e2e6363013ebd7dad0b46a1601d905d3fdb001b3)。本文中的 v1.1.0 至 v1.3.0 为本地版本号。
+## 版本记录
 
 | 版本 | 主要功能 |
 | --- | --- |
-| 上游 v1.0.0 | 关键词搜索、多页采集、并发读取商品详情、进度日志、CSV / HTML / Excel 导出 |
-| 本地 v1.1.0 | 分离采集与导出，增加 JSON、商品 ID 去重、本地断点、失败重试和 Webhook |
-| 本地 v1.2.0 | 重做弹窗，增加闲鱼号口令识别、商家主页采集和评价汇总 |
-| 本地 v1.3.0 | 增加商品图文、评价与追评配图、公开动态、ZIP 归档和离线分析报告 |
-
-**请保留原作者署名和 [NOTICE.txt](NOTICE.txt)。** 原作者要求仅用于学习与研究，禁止商业售卖。插件启动时会校验告知文件及 `manifest.json` 中的对应标记，缺失或改动可能导致插件无法运行。
+| v1.0.0 | 关键词搜索、多页采集、并发读取商品详情、进度日志、CSV / HTML / Excel 导出 |
+| v1.1.0 | 分离采集与导出，增加 JSON、商品 ID 去重、本地断点、失败重试和 Webhook |
+| v1.2.0 | 重做弹窗，增加闲鱼号口令识别、商家主页采集和评价汇总 |
+| v1.3.0 | 增加商品图文、评价与追评配图、公开动态、ZIP 归档和离线分析报告 |
 
 ## 安装
 
@@ -143,7 +139,7 @@ n8n 可用 Webhook 节点接收 POST，在 Split Out 节点拆分 `body.products
 
 | 文件 | 职责 |
 | --- | --- |
-| `manifest.json`、`NOTICE.txt` | 扩展入口、权限和原作者告知 |
+| `manifest.json`、`NOTICE.txt` | 扩展入口、权限和使用告知 |
 | `popup.html`、`popup.js`、`styles.css` | 弹窗、任务参数、进度和历史操作 |
 | `content.js`、`background.js` | 搜索和任务调度、详情标签页、消息通信 |
 | `seller.js`、`timeline.js`、`media.js` | 短链与商家主页解析、评价、动态、商品图文 |
@@ -167,3 +163,7 @@ node --test tests/*.cjs
 插件使用标签页和脚本权限读取网页，用本地存储保存任务和商品记录。解析分享短链会访问 `m.tb.cn`，下载图片会访问对应的闲鱼或图片 CDN 地址。启用 Webhook 后，接收端还会收到本批公开商家资料、评价和动态。
 
 公开文本和图片可能包含个人信息。请遵守平台条款和适用法律，仅在授权范围内采集、保存和分享。卸载扩展不会删除已下载的文件或已发送给接收端的数据。详见 [隐私说明](privacy.html)。
+
+## 项目来源
+
+本项目在 [webxiaoyou/xianyucaiji](https://github.com/webxiaoyou/xianyucaiji) 的基础上二次开发。请保留署名和 [NOTICE.txt](NOTICE.txt)，仅供学习与研究，禁止商业售卖。
