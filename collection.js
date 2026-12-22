@@ -54,7 +54,7 @@ globalThis.Collection = (() => {
     return result;
   }
 
-  async function run(options, {store, scan, detail, progress, reviews}) {
+  async function run(options, {store, scan, detail, progress, reviews, onProduct}) {
     const name = key(options);
     const previous = (await store.get(name))[name];
     const resume = options.mode === 'resume';
@@ -104,6 +104,9 @@ globalThis.Collection = (() => {
         if (seller) job.seller = seller;
         job.page = page;
         await save(changes);
+        if (!job.collectDetail && onProduct) {
+          for (const row of Object.values(changes)) await onProduct(job.batchId,row.id,false);
+        }
       }
       if (job.page < job.startPage) throw Error('未到达起始页或批次，请检查范围和页面加载情况');
       job.scanned = true;
@@ -163,6 +166,7 @@ globalThis.Collection = (() => {
             const k=(isRelated?relatedKey:rowKey)(job,item.id);
             await store.set({[k]:row});
             progress(++completed,items.length,label);
+            if (onProduct && row.status==='success') await onProduct(job.batchId,row.id,isRelated);
           } catch(e) { fatal=e; }
         }
       }
@@ -223,5 +227,5 @@ globalThis.Collection = (() => {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 30000);
   }
-  return {key, imageRef, imageName, validateRange, productId, run, read, endpoint, archive, download};
+  return {key, rowKey, relatedKey, imageRef, imageName, validateRange, productId, run, read, endpoint, archive, download};
 })();

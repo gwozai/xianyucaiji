@@ -294,3 +294,29 @@ test('单件默认追加 10 件，排除自身和重复项，推荐商品不递�
   assert.equal(new Set(result.products.map(p=>p.id)).size,11);
   assert.deepEqual(result.products[1].recommendedBy,['123']);
 });
+
+test('列表逐件通知在落盘后触发，增量跳过已保存商品',async()=>{
+  const env=fixture(), ids=[];
+  const task={...options,collectDetail:false};
+  env.onProduct=async(batch,id,related)=>{
+    const record=(await env.store.get(Collection.rowKey(task,id)))[Collection.rowKey(task,id)];
+    assert.equal(record.status,'success');
+    assert.equal(related,false);
+    ids.push(id);
+  };
+  await run(task,env);
+  await run(task,env);
+  assert.deepEqual(ids,['1234567890123456789','2','3']);
+});
+
+test('单件详情及推荐通知排除失败记录，恢复后只通知新成功的商品',async()=>{
+  const env=fixture(), events=[];
+  const task={...options,item:{id:'123',...item('123')},keyword:'商品-123',mode:'full',pageCount:1};
+  env.onProduct=async(batch,id,related)=>events.push([id,related]);
+  env.detail=async url=>productId(url)==='2'?{status:'failed'}:{status:'success',recommendations:[item('1'),item('2')]};
+  await run(task,env);
+  assert.deepEqual(events,[['123',false],['1',true]]);
+  env.detail=async()=>({status:'success'});
+  await run({...task,mode:'resume'},env);
+  assert.deepEqual(events,[['123',false],['1',true],['2',true]]);
+});

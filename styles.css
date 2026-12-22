@@ -31,5 +31,11 @@ input:disabled{opacity:.55}
 .tokenActions button:disabled{cursor:default}
 #forgetToken{background:#fff0eb;color:#943621}
 
-.single .grid label:not(.format,.interval),.single > .toggle{display:none}
+.single .grid label:not(.format,.interval),.single > .toggle:not(#hookRow){display:none}
 #itemLink{font-size:13px;resize:none}
+
+#hookRow[hidden]{display:none}
+#hookRow{margin:6px 0 10px}
+#hookHost{max-width:165px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hookStatus{height:auto;text-align:left;overflow-wrap:anywhere}
+#forgetHook{background:#fff0eb;color:#943621}

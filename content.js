@@ -230,7 +230,17 @@ async function execute(request) {
   await __verifyNotice();
   return navigator.locks.request(Collection.key(request), {ifAvailable: true}, async lock => {
     if (!lock) throw Error('该任务正在运行');
+    let sent=0, failed=0;
+    async function pushProduct(batchId,productId,related) {
+      try {
+        const reply=await chrome.runtime.sendMessage({action:'deliver',token:request.token,batchId,productId,related});
+        if (!reply?.status) throw Error(reply?.error || '未收到响应');
+        sent++;
+      } catch { failed++; }
+      sendProgress(sent,sent+failed,'Webhook 已推送 '+sent+' 件，失败 '+failed+' 件');
+    }
     let result = await Collection.run(request, {
+      onProduct:request.token ? pushProduct : null,
       store: chrome.storage.local, reviews: Seller.reviews,
       scan: request.seller ? (limit, saved, ms) => Seller.scan(request.seller, limit, saved, sendProgress, ms) : scanPages, detail: fetchProductDetail, progress: sendProgress
     });
@@ -240,14 +250,16 @@ async function execute(request) {
       result=await Collection.read(chrome.storage.local,request);
     }
     if (request.token) {
+      let message='Webhook 已推送 '+sent+' 件，失败 '+failed+' 件'+(failed?'，可手动重发整批':'');
       try {
         const reply = await chrome.runtime.sendMessage({
           action: 'deliver', token: request.token, batchId: result.batchId
         });
         if (!reply?.status) throw Error(reply?.error || '未收到响应');
-        outputs.push('Webhook HTTP ' + reply.status);
-      } catch (e) { outputs.push('发送失败，可手动重发：' + e.message); }
-      await chrome.storage.local.set({['receipt:' + Collection.key(request)]: {batchId: result.batchId, message: outputs[0]}});
+        message+='，汇总 HTTP '+reply.status;
+      } catch (e) { message+='，汇总发送失败，可手动重发：'+e.message; }
+      outputs.push(message);
+      await chrome.storage.local.set({['receipt:' + Collection.key(request)]: {batchId: result.batchId, message}});
     }
     try {
       if (request.exportType === 'archive') await Collection.archive(result);

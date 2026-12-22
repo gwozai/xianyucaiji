@@ -1,5 +1,5 @@
 importScripts('collection.js', 'webhook.js', 'insights.js','image-fetch.js','picui.js');
-chrome.tabs.onRemoved.addListener(tabId=>chrome.storage.session.remove('picTicket:'+tabId));
+chrome.tabs.onRemoved.addListener(tabId=>chrome.storage.session.remove(['picTicket:'+tabId,'delivery:'+tabId]));
 let activeTabs = new Set();
 
 const __OSS_TOKEN = "OSS-NOTICE-3E5F8A7C-2025-09";
@@ -33,13 +33,30 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     (async () => {
       await ready;
       if (!__OSS_OK) throw Error('NOTICE 校验失败');
-      const token = 'delivery:' + request.token;
+      const token = 'delivery:' + sender.tab?.id;
       const target = (await chrome.storage.session.get(token))[token];
-      if (!target || target.tabId !== sender.tab?.id || target.expires < Date.now()) throw Error('发送授权已过期，请手动发送');
+      if (!target || target.token !== request.token || target.tabId !== sender.tab?.id || target.expires < Date.now()) throw Error('发送授权已过期，请手动发送');
+      if (request.productId) {
+        const id = request.productId;
+        if (!/^\d+$/.test(id)) throw Error('无效商品 ID');
+        const name = Collection.key(target);
+        const key = request.related ? Collection.relatedKey(target,id) : Collection.rowKey(target,id);
+        const records = await chrome.storage.local.get([name,key]);
+        const job = records[name], row = records[key];
+        if (job?.batchId !== request.batchId || row?.status !== 'success' ||
+            !(request.related ? job.relatedIds : job.ids)?.includes(id)) throw Error('商品记录已变化');
+        const {recommendations,...product} = row;
+        if (recommendations) product.recommendedIds = recommendations.map(p=>p.id);
+        return postBatch(target.address, {
+          event:'product.saved', batchId:job.batchId, keyword:job.keyword,
+          seller:job.seller && {id:job.seller.id,name:job.seller.name},
+          products:[product]
+        });
+      }
       await chrome.storage.session.remove(token);
       const result = await Collection.read(chrome.storage.local, target);
       if (!result?.finished || result.batchId !== request.batchId) throw Error('批次已变更或未完成');
-      return postBatch(target.address, result);
+      return postBatch(target.address, {...result,event:'batch.completed',products:[]});
     })().then(status => sendResponse({status}), e => sendResponse({error: e.message}));
     return true;
   }

@@ -139,8 +139,49 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!$('cloud').checked) resetTokenInput();
   };
   $('manage').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('picui.html')});
-  async function authorize(cloud=false) {
-    const url = $('hook').value.trim() ? Collection.endpoint($('hook').value.trim()) : null;
+  const hookKey = 'webhook.settings';
+  function hookSettings() {
+    return JSON.parse(localStorage.getItem(hookKey) || '{}');
+  }
+  function renderHook() {
+    const {address,enabled} = hookSettings();
+    $('hookRow').hidden = $('forgetHook').hidden = !address;
+    $('autoHook').checked = !!enabled;
+    $('hookHost').textContent = address ? new URL(address).host : '';
+    $('hook').placeholder = address ? '已保存，输入新地址可替换' : 'https://…/webhook/…';
+    $('hookStatus').textContent = address ? '已保存 · ' + $('hookHost').textContent + (enabled ? ' · 自动推送已开启' : ' · 已暂停') : '';
+  }
+  renderHook();
+  window.addEventListener('storage', e => { if (e.key === hookKey) renderHook(); });
+  $('saveHook').onclick = () => {
+    try {
+      const address = Collection.endpoint($('hook').value.trim()).href;
+      localStorage.setItem(hookKey, JSON.stringify({address,enabled:true}));
+      $('hook').value = '';
+      renderHook();
+    } catch { $('hookStatus').textContent = '请检查 HTTPS 或本机 HTTP 地址和存储权限'; }
+  };
+  $('autoHook').onchange = () => {
+    localStorage.setItem(hookKey, JSON.stringify({...hookSettings(),enabled:$('autoHook').checked}));
+    renderHook();
+  };
+  $('forgetHook').onclick = () => {
+    localStorage.removeItem(hookKey);
+    $('hook').value = '';
+    renderHook();
+    $('hookStatus').textContent = '地址已清除，正在运行的任务不受影响';
+  };
+  $('testHook').onclick = async () => {
+    $('testHook').disabled = true;
+    try {
+      const address = await authorize();
+      const status = await postBatch(address,{event:'webhook.test',products:[]});
+      $('hookStatus').textContent = '测试成功 · HTTP ' + status;
+    } catch(e) { $('hookStatus').textContent = '测试失败 · ' + e.message; }
+    finally { $('testHook').disabled = false; }
+  };
+  async function authorize(cloud=false, address=$('hook').value.trim() || hookSettings().address) {
+    const url = address ? Collection.endpoint(address) : null;
     if (!url && !cloud) throw Error('请填写 Webhook 地址');
     const origins = url ? [url.protocol + '//' + url.hostname + '/*'] : [];
     if (cloud) origins.push('https://picui.cn/*');
@@ -154,8 +195,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function history(send,archive=false) {
     try {
-      const options = await selection();
       const address = send ? await authorize() : null;
+      const options = await selection();
       const result = await Collection.read(chrome.storage.local, options);
       if (!result) throw Error('没有匹配的本地批次');
       if (archive) {
@@ -226,7 +267,9 @@ document.addEventListener('DOMContentLoaded', () => {
       const cloud = $('cloud').checked;
       const secret = cloud ? readPicToken() : '';
       if (cloud && !secret) throw Error('请填入 PicUI Token');
-      const address = ($('hook').value.trim() || cloud) ? await authorize(cloud) : null;
+      const hook = hookSettings();
+      if ($('hook').value.trim()) throw Error('请先保存新 Webhook 地址，或清空输入框');
+      const address = (hook.enabled || cloud) ? await authorize(cloud, hook.enabled ? hook.address : null) : null;
       if (sellerMode && !seller) await identify();
       const options = await selection();
       const mode = options.item ? 'full' : $('mode').value;
@@ -270,8 +313,8 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (address) {
         token = crypto.randomUUID();
-        await chrome.storage.session.set({['delivery:' + token]: {
-          ...options, tabId, address, expires: Date.now() + 86400000
+        await chrome.storage.session.set({['delivery:' + tabId]: {
+          ...options, token, tabId, address, expires: Date.now() + 86400000
         }});
         $('hook').value = '';
       }

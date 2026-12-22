@@ -1,4 +1,4 @@
-# 闲鱼商品采集器 · v1.6.1
+# 闲鱼商品采集器 · v1.7.0
 
 在 Chrome 或 Edge 中粘贴闲鱼号分享口令，按商家整理公开商品、评价和动态，也可以按关键词采集搜索结果。选择 **ZIP · 图文档案**，解压后打开 `report.html`，即可离线查看商品文案、配图和统计结果。
 
@@ -25,6 +25,7 @@
 | v1.5.1 | PicUI 密钥可在本机保存、更新和清除，采集和管理页共用 |
 | v1.6.0 | 通过商品链接或分享口令采集单件商品 |
 | v1.6.1 | 单件商品支持滚动追加一层推荐，可设置数量和等待间隔 |
+| v1.7.0 | 保存 Webhook 地址、测试连接、逐件自动推送与完成汇总 |
 
 ## 单件商品
 
@@ -36,7 +37,7 @@
 
 ## 安装
 
-1. 解压 `release/xianyucaiji-1.6.1-chrome-edge.zip`。已有源码时，也可以直接使用项目根目录。
+1. 解压 `release/xianyucaiji-1.7.0-chrome-edge.zip`。已有源码时，也可以直接使用项目根目录。
 2. 在 Chrome 地址栏输入 `chrome://extensions/`，Edge 使用 `edge://extensions/`。
 3. 打开「开发者模式」，选择「加载已解压的扩展程序」，选中直接包含 `manifest.json` 的文件夹。
 4. 在同一浏览器登录 [闲鱼网页版](https://www.goofish.com/)，将插件固定到工具栏。
@@ -156,30 +157,32 @@ ZIP 在内存中生成。文件总数达到 65,535 或累计超过 1.5 GB 时，
 
 ## Webhook 与 n8n
 
-展开「历史结果与 Webhook」，填入可信的 HTTPS 地址，按浏览器提示授权接收主机。本机调试支持 `http://localhost` 或 `http://127.0.0.1`。留空时不向 Webhook 发送数据。
+1. 展开「历史结果与 Webhook」，输入可信的 HTTPS 地址，点击「保存并启用」。本机调试也可使用 HTTP 的 localhost 或 127.0.0.1。地址明文保存在本机扩展存储中，关闭浏览器后仍保留，输入新地址再保存即可替换。
+2. 点击「测试连接」，按提示授权。测试会触发一次真实 POST，请让接收端忽略 `webhook.test` 事件。HTTP 2xx 表示接收端已响应。
+3. 主界面的「Webhook 逐件推送」开关可暂停或恢复自动推送。「清除地址」会删除保存的地址。开关和地址变更只影响新任务，运行期间可关闭弹窗，请保留采集标签页。
 
-- 每批完成后发送一次 `POST`，内容类型为 `application/json`。发送整批数据及图片链接，不含图片二进制和浏览器 Cookie。
-- 接收端应在 20 秒内返回 HTTP 2xx，不跟随重定向。自动发送授权在当前浏览器会话内最多有效 24 小时。
-- 重发时填写地址并点击「发送最近一批」，保持弹窗打开。恢复和重发都可能重复投递同一批商品。
+| 自动事件 | 发送时机和内容 |
+| --- | --- |
+| `product.saved` | 每件主商品或推荐商品成功保存后发送。关闭详情时按列表记录逐件发送。含原图链接，商品位于 `products[0]` |
+| `batch.completed` | 采集与可选图床上传完成后发送统计、分析、可用商家资料、评价、动态及图床链接。`products` 为空数组，避免重复处理 |
+| `webhook.test` | 手动测试，商品数组为空 |
 
-以下是精简的请求体示例，数据为演示值。
+所有请求均使用 JSON POST，不发送浏览器 Cookie 或图片文件。接收端应在 20 秒内返回 HTTP 2xx，不跟随重定向。任务授权最长 24 小时。推送会等待响应，建议接收端尽快返回。失败会计数，采集继续。恢复任务仅推送新保存的商品，不补发之前的记录。需要补发时点击「发送最近一批」，保持弹窗打开，手动发送为原格式整批 JSON（无 event 字段，可能重复）。
+
+商品事件示例
 
 ```json
 {
+  "event": "product.saved",
   "batchId": "example-batch",
-  "seller": {
-    "id": "123",
-    "name": "示例商家",
-    "reviews": {"status": "complete", "items": []}
-  },
-  "stats": {"total": 1, "success": 1, "failed": 0, "pending": 0, "skipped": 0},
+  "keyword": "示例",
   "products": [
     {"id": "456", "price": "¥88", "status": "success", "detailImages": []}
   ]
 }
 ```
 
-n8n 可用 Webhook 节点接收 POST，在 Split Out 节点拆分 `body.products`，筛选 `status` 为 `success` 的记录。商品 ID 按字符串保存。数据库可按商品 ID 更新商品表，按 `batchId` 和商品 ID 的组合去重批次记录。增量批次的商品数组可能为空。
+从 v1.6.1 升级时，建议在 n8n 的 Webhook 节点后按 `body.event` 分流。对 `product.saved` 和无事件字段的手动补发，在 Split Out 节点拆分 `body.products`，筛选 `status` 为 `success` 的记录。商品 ID 按字符串保存。数据库可按商品 ID 更新商品表，按 `batchId` 和商品 ID 的组合去重批次记录。将 `batch.completed` 单独送往汇总分支，忽略 `webhook.test`。
 
 ## 项目结构与开发
 
