@@ -18,7 +18,7 @@ const ready = (async function __verifyOssNoticeBG() {
   }
 })();
 
-chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+function handleRequest(request, sender, sendResponse) {
   if (request.action==='uploadPic' || request.action==='closeUpload') {
     PicUI.send(request,sender).then(sendResponse,e=>sendResponse({error:e.message,stop:!!e.stop}));
     return true;
@@ -166,8 +166,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // 执行数据采集脚本
         const [result] = await chrome.scripting.executeScript({
           target: { tabId },
-          args:[related || null, Collection.productId(request.url)],
-          func: async (related, expectedId) => {
+          args:[related || null, Collection.productId(request.url),request.metricsOnly===true],
+          func: async (related, expectedId, metricsOnly) => {
             if (Collection.productId(location.href) !== expectedId) throw Error('商品页面已切换，请重试');
             const selectors = {
               location: {
@@ -248,6 +248,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               console.log(`${key}:`, details[key] || '未找到');
             }
 
+            if (metricsOnly) {
+              const text=document.querySelector('[class*="item-main-info"] [class*="tips"], [class*="tips"] [class*="want"]')?.innerText||'';
+              details.viewCount=text.match(/[\d.,，]+[万亿wWkK]?\+?\s*次?浏览量?/)?.[0]||details.viewCount;
+              details.wantCount=text.match(/[\d.,，]+[万亿wWkK]?\+?\s*人?想要/)?.[0]||details.wantCount;
+              const price=details.price.replace(/[￥¥\s,]/g,'');
+              return {viewCount:details.viewCount,wantCount:details.wantCount,
+                      price:/^\d+(\.\d+)?$/.test(price)?price:null};
+            }
             const extra = await globalThis.Media.detail();
             if (!extra.description) throw Error('未读取到完整商品文案');
             if(related?.limit) {
@@ -278,7 +286,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
     return true; // 保持消息通道开启
   }
-});
+}
+chrome.runtime.onMessage.addListener(handleRequest);
 
 function cleanupAll() {
   for (const tabId of activeTabs) {
@@ -288,3 +297,52 @@ function cleanupAll() {
 }
 
 chrome.runtime.onSuspend.addListener(cleanupAll);
+// Flask never supplies an arbitrary URL or script. Only a numeric item ID is accepted.
+let polling=false;
+async function pollFish() {
+  if(polling)return;
+  polling=true;
+  try{
+    const {fishAgent}=await chrome.storage.local.get('fishAgent');
+    if(!fishAgent||activeTabs.size)return;
+    const url=Collection.endpoint(fishAgent.address);
+    const match=url.pathname.match(/^\/webhook\/xianyu\/([a-zA-Z0-9_-]+)$/);
+    if(!match)throw Error('请检查工作台地址');
+    async function send(action,fields={}){
+      const response=await fetch(url.origin+'/api/agent',{
+        method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+match[1]},
+        credentials:'omit',redirect:'error',signal:AbortSignal.timeout(12000),
+        body:JSON.stringify({action,agent:fishAgent.id,...fields})
+      });
+      if(!response.ok)throw Error('连接失败 HTTP '+response.status);
+      return response.json();
+    }
+    const {job,paused}=await send('claim');
+    let status=paused?'队列暂停':'在线 · 等待任务';
+    if(job){
+      if(!/^[0-9]{1,24}$/.test(job.pid))throw Error('商品编号无效');
+      const url='https://www.goofish.com/item?id='+job.pid;
+      await chrome.storage.local.set({fishStatus:'更新中 · '+job.pid});
+      const result=await new Promise(resolve=>handleRequest({action:'fetchDetail',url,metricsOnly:true},{},resolve));
+      const reply=await send('finish',{id:job.id,lease:job.lease,
+        ...(result.success?{values:result.details}:{error:result.error||'页面不可读'})});
+      status=reply.ok?'已更新 '+job.pid:'采集失败，请检查登录和任务记录';
+    }
+    await chrome.storage.local.set({fishStatus:status+' · '+new Date().toLocaleTimeString()});
+  }catch(e){
+    await chrome.storage.local.set({fishStatus:'连接异常，请检查地址和授权'});
+  }finally{polling=false}
+}
+async function enablePolling(){
+  if(!(await chrome.storage.local.get('fishAgent')).fishAgent)return;
+  await chrome.alarms.create('fishRefresh',{periodInMinutes:1});
+  await pollFish();
+}
+chrome.alarms.onAlarm.addListener(a=>{if(a.name==='fishRefresh')pollFish()});
+chrome.runtime.onStartup.addListener(enablePolling);
+chrome.runtime.onInstalled.addListener(enablePolling);
+chrome.runtime.onMessage.addListener((msg,sender,respond)=>{
+  if(msg.action!=='fishStart'||sender.url!==chrome.runtime.getURL('popup.html'))return;
+  enablePolling().catch(()=>{});
+  respond({ok:true});
+});

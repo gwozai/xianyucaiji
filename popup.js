@@ -151,11 +151,39 @@ document.addEventListener('DOMContentLoaded', () => {
     $('hook').placeholder = address ? '已保存，输入新地址可替换' : 'https://…/webhook/…';
     $('hookStatus').textContent = address ? '已保存 · ' + $('hookHost').textContent + (enabled ? ' · 自动推送已开启' : ' · 已暂停') : '';
   }
+  async function showAgent(){
+    const {fishAgent,fishStatus}=await chrome.storage.local.get(['fishAgent','fishStatus']);
+    $('agentEnabled').checked=!!fishAgent;
+    $('agentStatus').textContent=fishAgent ? '设备 '+fishAgent.id.slice(0,8)+' · '+(fishStatus||'等待连接') : '调度未启用';
+  }
+  async function stopAgent(){
+    await chrome.storage.local.remove(['fishAgent','fishStatus']);
+    await chrome.alarms.clear('fishRefresh');
+    await showAgent();
+  }
+  $('agentEnabled').onchange=async()=>{
+    if (!$('agentEnabled').checked) return stopAgent();
+    try {
+      const address=hookSettings().address;
+      if(!address || $('hook').value.trim() || !/^\/webhook\/xianyu\/[a-zA-Z0-9_-]+$/.test(new URL(address).pathname))
+        throw Error('请先保存鱼集工作台的完整 Webhook 地址');
+      await authorize(false,address);
+      const id=(await chrome.storage.local.get('fishDevice')).fishDevice||crypto.randomUUID();
+      await chrome.storage.local.set({fishAgent:{address,id},fishDevice:id});
+      await chrome.runtime.sendMessage({action:'fishStart'});
+      await showAgent();
+    } catch(e){await stopAgent();$('hookStatus').textContent=e.message}
+  };
+  chrome.storage.onChanged.addListener(changes=>{
+    if(changes.fishStatus||changes.fishAgent)showAgent();
+  });
+  showAgent();
   renderHook();
   window.addEventListener('storage', e => { if (e.key === hookKey) renderHook(); });
-  $('saveHook').onclick = () => {
+  $('saveHook').onclick = async () => {
     try {
       const address = Collection.endpoint($('hook').value.trim()).href;
+      if(address!==hookSettings().address)await stopAgent();
       localStorage.setItem(hookKey, JSON.stringify({address,enabled:true}));
       $('hook').value = '';
       renderHook();
@@ -165,7 +193,8 @@ document.addEventListener('DOMContentLoaded', () => {
     localStorage.setItem(hookKey, JSON.stringify({...hookSettings(),enabled:$('autoHook').checked}));
     renderHook();
   };
-  $('forgetHook').onclick = () => {
+  $('forgetHook').onclick = async () => {
+    await stopAgent();
     localStorage.removeItem(hookKey);
     $('hook').value = '';
     renderHook();
