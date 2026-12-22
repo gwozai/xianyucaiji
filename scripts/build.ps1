@@ -34,6 +34,16 @@ function Copy-FilesToTarget([string]$targetDir) {
   $includeFiles = @(
     "manifest.json",
     "background.js",
+    "NOTICE.txt",
+    "collection.js",
+    "seller.js",
+    "timeline.js",
+    "media.js",
+    "insights.js",
+    "archive.html",
+    "archive.js",
+    "exporters.js",
+    "webhook.js",
     "content.js",
     "popup.html",
     "popup.js",
@@ -42,6 +52,7 @@ function Copy-FilesToTarget([string]$targetDir) {
     "privacy.html",
     "xlsx-lite.js",
     "icon.svg",
+    "docs",
     "README.md"
   )
 

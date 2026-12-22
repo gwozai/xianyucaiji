@@ -35,41 +35,8 @@ document.addEventListener('DOMContentLoaded', () => {
   const logOutput = document.getElementById('logOutput');
   const clearLogButton = document.getElementById('clearLog');
 
-  function waitForPageLoad(tabId) {
-    return new Promise((resolve) => {
-      chrome.tabs.onUpdated.addListener(function listener(updatedTabId, info) {
-        if (updatedTabId === tabId && info.status === 'complete') {
-          chrome.tabs.onUpdated.removeListener(listener);
-          resolve();
-        }
-      });
-    });
-  }
-
-  async function injectAndWaitForContentScript(tabId) {
-    try {
-      try {
-        await chrome.tabs.sendMessage(tabId, { action: 'ping' });
-        return;
-      } catch (error) {
-        console.log('需要注入 content script');
-      }
-
-      await chrome.scripting.executeScript({
-        target: { tabId },
-        files: ['content.js']
-      });
-
-      await new Promise(resolve => setTimeout(resolve, 500));
-      await chrome.tabs.sendMessage(tabId, { action: 'ping' });
-    } catch (error) {
-      console.error('注入脚本失败:', error);
-      throw error;
-    }
-  }
-
   function updateProgress(current, total, status = '') {
-    progressContainer.style.display = 'block';
+    progressContainer.hidden = false;
     progressStatus.textContent = `${current}/${total}`;
     const percent = total > 0 ? Math.floor((current / total) * 100) : 0;
     progressFill.style.width = `${percent}%`;
@@ -81,6 +48,7 @@ document.addEventListener('DOMContentLoaded', () => {
   function log(message) {
     const timestamp = new Date().toLocaleTimeString();
     logOutput.value += `[${timestamp}] ${message}\n`;
+    $('status').textContent = message;
     logOutput.scrollTop = logOutput.scrollHeight;
   }
 
@@ -88,94 +56,161 @@ document.addEventListener('DOMContentLoaded', () => {
     logOutput.value = '';
   });
 
-  startButton.addEventListener('click', async () => {
-    if (typeof __OSS_OK !== 'undefined' && !__OSS_OK) {
-      const ts = new Date().toLocaleTimeString();
-      logOutput.value += `[${ts}] 开源告知校验失败，无法开始采集\n`;
-      return;
+  const $ = id => document.getElementById(id);
+  let sellerMode = true, seller;
+  function setSource(active) {
+    if(sellerMode!==active) pageCountInput.value = active ? 100 : 5;
+    sellerMode = active;
+    $('bySeller').setAttribute('aria-pressed', String(active));
+    $('byKeyword').setAttribute('aria-pressed', String(!active));
+    $('sellerPanel').hidden = !active;
+    $('searchPanel').hidden = active;
+    $('limit').textContent = active ? '最多加载批次' : '采集页数';
+    startButton.textContent = active ? '采集商家商品' : '采集搜索结果';
+    $('status').textContent = active ? '选择 ZIP 保存图片文件和离线报告' : '按关键词搜索商品';
+  }
+  function display(value) {
+    seller = value;
+    $('identity').hidden = !seller;
+    if (!seller) return;
+    $('name').textContent = seller.name || seller.label || '闲鱼商家';
+    $('sellerId').textContent = 'ID ' + seller.id;
+    $('profile').href = seller.url;
+  }
+  $('bySeller').onclick = () => setSource(true);
+  $('byKeyword').onclick = () => setSource(false);
+  $('share').oninput = () => display(null);
+  async function identify() {
+    const input = $('share').value;
+    log('正在识别商家…');
+    const result = await Seller.resolve(input);
+    if ($('share').value !== input || !sellerMode) throw Error('输入已变化，请重新识别');
+    display(result);
+    await chrome.storage.local.set({lastSeller:result});
+    log('已保存商家链接，可开始采集');
+  }
+  $('resolve').onclick = () => identify().catch(e => log(e.message));
+  function selection() {
+    if (sellerMode) {
+      if (!seller) throw Error('请先识别商家');
+      return {seller, keyword:'商家-' + seller.id, collectDetail: collectDetailCheckbox.checked};
     }
+    const keyword = keywordInput.value.trim();
+    if (!keyword) throw Error('请输入关键词');
+    return {keyword, collectDetail: collectDetailCheckbox.checked};
+  }
+
+  async function authorize() {
+    const url = Collection.endpoint($('hook').value.trim());
+    const origins = [url.protocol + '//' + url.hostname + '/*'];
+    if (!await chrome.permissions.request({origins})) throw Error('未授权接收地址');
+    return url.href;
+  }
+
+  function summary({stats: s}) {
+    return '成功 ' + s.success + '，失败 ' + s.failed + '，待处理 ' + s.pending + '，跳过 ' + s.skipped;
+  }
+
+  async function history(send,archive=false) {
     try {
-      const keyword = keywordInput.value.trim();
-      if (!keyword) {
-        log('请输入搜索关键词');
-        return;
+      const options = selection();
+      const address = send ? await authorize() : null;
+      const result = await Collection.read(chrome.storage.local, options);
+      if (!result) throw Error('没有匹配的本地批次');
+      if (archive) {
+        if (!result.finished) throw Error('请先恢复并完成该批次');
+        return await Collection.archive(result);
       }
+      if (!send) return Collection.download(result);
+      if (!result.finished) throw Error('任务尚未完成，请先恢复');
+      const status = await postBatch(address, result);
+      log('已发送 HTTP ' + status + '，' + summary(result));
+    } catch (e) { log(e.message); }
+  }
+  $('saveArchive').onclick = () => history(false,true);
+  $('saveLast').onclick = () => history(false);
+  $('sendLast').onclick = () => history(true);
 
-      log(`开始采集关键词: ${keyword}`);
-
-      const pageCount = parseInt(pageCountInput.value) || 10;
-      if (pageCount < 1 || pageCount > 100) {
-        log('页数必须在1-100之间');
-        return;
-      }
-
-      const collectDetail = collectDetailCheckbox.checked;
-      const exportTypeEl = document.getElementById('exportType');
-      const exportType = exportTypeEl ? exportTypeEl.value : 'csv';
-
-      startButton.textContent = '采集中...';
-      startButton.disabled = true;
-      progressContainer.style.display = 'block';
-      progressText.textContent = '正在采集商品链接...';
-      progressFill.style.width = '0%';
-      progressStatus.textContent = '0/0';
-      
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-      
-      if (!tab.url.includes('goofish.com') && !tab.url.includes('idle.fish')) {
-        const searchUrl = `https://www.goofish.com/search?q=${encodeURIComponent(keyword)}`;
-        await chrome.tabs.update(tab.id, { url: searchUrl });
-        await waitForPageLoad(tab.id);
-      }
-
-      await injectAndWaitForContentScript(tab.id);
-
-      if (tab.url.includes('goofish.com') || tab.url.includes('idle.fish')) {
-        await chrome.tabs.sendMessage(tab.id, { 
-          action: 'search',
-          keyword: keyword
-        });
-        await new Promise(resolve => setTimeout(resolve, 2000));
-      }
-
-      const concurrentCount = parseInt(document.getElementById('concurrentCount').value) || 3;
-
-      const response = await chrome.tabs.sendMessage(tab.id, { 
-        action: 'collect',
-        pageCount: pageCount,
-        keyword: keyword,
-        collectDetail: collectDetail,
-        concurrentCount: concurrentCount,
-        exportType: exportType
-      });
-      
-      if (response?.links?.length > 0) {
-        if (collectDetail) {
-          log('详细数据已导出');
-        }
-        startButton.textContent = `成功采集 ${response.links.length} 个商品`;
-        log(`采集完成，共 ${response.links.length} 个商品`);
-      } else {
-        log('未找到商品链接，请确保在闲鱼搜索结果页面');
-      }
-    } catch (error) {
-      log(`采集失败: ${error.message}`);
-    } finally {
-      startButton.disabled = false;
-      setTimeout(() => {
-        startButton.textContent = '开始采集';
-        // 进度面板保留，方便查看最终状态
-      }, 2000);
+  chrome.storage.local.get(['last','lastSeller']).then(async ({last,lastSeller}) => {
+    if (keywordInput.value || $('share').value) return;
+    if (lastSeller) {
+      $('share').value = lastSeller.shareUrl || lastSeller.url;
+      display(lastSeller);
     }
+    if (!last || (last.seller && last.seller.id !== lastSeller?.id)) return;
+    setSource(!!last.seller);
+    if (!last.seller) keywordInput.value = last.keyword;
+    collectDetailCheckbox.checked = last.collectDetail;
+    pageCountInput.value = last.pageCount;
+    const name = Collection.key(last);
+    const receipt = 'receipt:' + name;
+    const saved = await chrome.storage.local.get([name, receipt]);
+    const job = saved[name];
+    if (!job) return;
+    log('最近任务：' + (job.finished ? '已完成' : '可恢复') + '，已保存 ' + job.page + ' 页');
+    if (job.finished) log(summary(await Collection.read(chrome.storage.local, last)));
+    if (saved[receipt]?.batchId === job.batchId) log(saved[receipt].message);
   });
 
-  chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-    if (request.action === 'log') {
-      log(request.message);
+  async function openSource({keyword,seller}) {
+    const url = seller?.url || 'https://www.goofish.com/search?q=' + encodeURIComponent(keyword);
+    const tab = await chrome.tabs.create({url, active: false});
+    for (let i = 0; i < 100; i++) {
+      await new Promise(resolve => setTimeout(resolve, 300));
+      const current = await chrome.tabs.get(tab.id);
+      if (current.status !== 'complete') continue;
+      const loaded = new URL(current.url);
+      if (loaded.origin !== 'https://www.goofish.com' || (seller ? loaded.searchParams.get('userId') !== seller.id : loaded.searchParams.get('q') !== keyword)) continue;
+      try {
+        if ((await chrome.tabs.sendMessage(tab.id, {action:'ping'}))?.status === 'ok') return tab.id;
+      } catch {}
     }
-    if (request.action === 'progress') {
-      const { current = 0, total = 0, status = '' } = request;
-      updateProgress(current, total, status);
-    }
+    throw Error('页面未就绪，请检查新标签页、登录状态和插件权限');
+  }
+
+  startButton.onclick = async () => {
+    if (!__OSS_OK) return log('请稍后重试或检查 NOTICE.txt');
+    startButton.disabled = true;
+    try {
+      const address = $('hook').value.trim() ? await authorize() : null;
+      if (sellerMode && !seller) await identify();
+      const options = selection();
+      const mode = $('mode').value;
+      const concurrentCount = $('concurrentCount').valueAsNumber;
+      let pageCount = pageCountInput.valueAsNumber;
+      if (!$('concurrentCount').checkValidity() || !concurrentCount ||
+          !pageCountInput.checkValidity() || !pageCount) throw Error('页数应为 1–100，并发数为 1–5');
+      const exportType = $('exportType').value;
+      const name = Collection.key(options);
+      const previous = (await chrome.storage.local.get(name))[name];
+      if (mode === 'resume') {
+        if (!previous) throw Error('当前关键词和详情选项没有断点');
+        pageCount = previous.pageCount;
+      } else if (previous && !previous.finished && !confirm('新任务会替换当前断点，继续吗？')) return;
+      await chrome.storage.local.set({last: {...options, pageCount}});
+      log('正在打开采集页，采集期间请保留该标签页');
+      const tabId = await openSource(options);
+      let token;
+      if (address) {
+        token = crypto.randomUUID();
+        await chrome.storage.session.set({['delivery:' + token]: {
+          ...options, tabId, address, expires: Date.now() + 86400000
+        }});
+        $('hook').value = '';
+      }
+      const reply = await chrome.tabs.sendMessage(tabId, {
+        action: 'collect', ...options, mode, pageCount, concurrentCount, token,
+        exportType
+      });
+      if (!reply?.success) throw Error(reply?.error || '任务中断，请选择恢复');
+      updateProgress(1, 1, '已完成');
+      if (reply.result.seller && seller?.id === reply.result.seller.id) display(reply.result.seller);
+      log(summary(reply.result));
+      reply.outputs.forEach(log);
+    } catch (e) { log(e.message); }
+    finally { startButton.disabled = false; }
+  };
+  chrome.runtime.onMessage.addListener(request => {
+    if (request.action === 'progress') updateProgress(request.current, request.total, request.status);
   });
 });

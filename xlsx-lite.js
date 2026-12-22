@@ -50,7 +50,7 @@
       const crc = crc32(data);
       const comp = 0; // store
       const modTime = 0;
-      const modDate = 0;
+      const modDate = 33;
 
       // Local file header
       const local = [];
@@ -130,7 +130,7 @@
 
   // XML esc
   function esc(s) {
-    return String(s).replace(/[&<>"']/g, c => ({'&':'&','<':'<','>':'>','"':'"',"'":'''}[c]));
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   }
 
   // Convert dataURL to Uint8Array
@@ -382,6 +382,7 @@
 
   // expose
   window.XlsxLite = {
+    buildZip,
     buildXlsx,
     exportXlsxWithImages
   };

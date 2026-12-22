@@ -1,8 +1,9 @@
+importScripts('collection.js', 'webhook.js', 'insights.js');
 let activeTabs = new Set();
 
 const __OSS_TOKEN = "OSS-NOTICE-3E5F8A7C-2025-09";
 let __OSS_OK = false;
-(async function __verifyOssNoticeBG() {
+const ready = (async function __verifyOssNoticeBG() {
   try {
     const mf = chrome.runtime && chrome.runtime.getManifest ? chrome.runtime.getManifest() : null;
     if (!mf || mf.x_oss_notice !== __OSS_TOKEN) throw new Error("manifest x_oss_notice missing or changed");
@@ -17,7 +18,26 @@ let __OSS_OK = false;
 })();
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (!__OSS_OK) { try { sendResponse({ success: false, error: 'OSS Notice verification failed' }); } catch (_) {} return true; }
+  if (request.action === 'archive') {
+    const hash=encodeURIComponent(Collection.key(request));
+    const url=chrome.runtime.getURL('archive.html?batch='+encodeURIComponent(request.batchId)+'#'+hash);
+    chrome.tabs.create({url}).then(()=>sendResponse({ok:true}),e=>sendResponse({error:e.message}));
+    return true;
+  }
+  if (request.action === 'deliver') {
+    (async () => {
+      await ready;
+      if (!__OSS_OK) throw Error('NOTICE 校验失败');
+      const token = 'delivery:' + request.token;
+      const target = (await chrome.storage.session.get(token))[token];
+      if (!target || target.tabId !== sender.tab?.id || target.expires < Date.now()) throw Error('发送授权已过期，请手动发送');
+      await chrome.storage.session.remove(token);
+      const result = await Collection.read(chrome.storage.local, target);
+      if (!result?.finished || result.batchId !== request.batchId) throw Error('批次已变更或未完成');
+      return postBatch(target.address, result);
+    })().then(status => sendResponse({status}), e => sendResponse({error: e.message}));
+    return true;
+  }
   if (request.action === 'cleanup') {
     cleanupAll();
   }
@@ -38,14 +58,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const waitForFullLoad = async (tabId) => {
       // 等待页面基本加载完成
       await new Promise((resolve, reject) => {
-        const listener = (updatedTabId, info) => {
-          if (updatedTabId === tabId && info.status === 'complete') {
-            chrome.tabs.onUpdated.removeListener(listener);
-            resolve();
-          }
+        const finish = error => {
+          clearTimeout(timer);
+          chrome.tabs.onUpdated.removeListener(listener);
+          if (error) reject(error);
+          else resolve();
         };
+        const listener = (id, info) => {
+          if (id === tabId && info.status === 'complete') finish();
+        };
+        const timer = setTimeout(() => finish(new Error('页面加载超时')), 15000);
         chrome.tabs.onUpdated.addListener(listener);
-        setTimeout(() => reject(new Error('页面加载超时')), 15000);
+        chrome.tabs.get(tabId).then(tab => listener(tab.id, tab), finish);
       });
 
       // 等待关键元素出现
@@ -60,8 +84,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               const userInfo = document.querySelector('[class*="user-info"]');
               const mainContent = document.querySelector('#content');
               const description = document.querySelector('[class*="notLoginContainer"] [class*="main"]');
-              
-              if (price && userInfo && mainContent && description) {
+
+              if (mainContent && (description || document.querySelector('[class*="item-description"]'))) {
                 resolve();
               } else {
                 attempts++;
@@ -84,36 +108,39 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     async function createTab(url) {
       // 创建新标签页时添加随机延迟
       await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2000));
-      
-      return chrome.tabs.create({ 
-        url: url, 
-        active: false 
+
+      return chrome.tabs.create({
+        url: url,
+        active: false
       });
     }
 
     (async () => {
       let tab = null;
       try {
-        // 设置30秒总超时
+        // 设置55秒总超时
+        await ready;
+        if (!__OSS_OK) throw Error("NOTICE 校验失败");
         timeoutId = setTimeout(() => {
           if (!responseReceived) {
             cleanup(tab);
             responseReceived = true;
             sendResponse({ success: false, error: '获取详情超时' });
           }
-        }, 30000);
+        }, 55000);
 
         // 创建新标签页
+        if (!Collection.productId(request.url)) throw Error('无效商品地址');
         tab = await createTab(request.url);
         activeTabs.add(tab.id);
-        
+
         // 等待页面完全加载
         await waitForFullLoad(tab.id);
 
         // 执行数据采集脚本
         const [result] = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          func: () => {
+          func: async () => {
             const selectors = {
               location: {
                 primary: '#content > div.item-container--yLJD5VZj > div.item-user-container--fbTUeNre > a > div > div.item-user-info-text--tKOlwunK > div.item-user-info-intro--ZN1A0_8Y > div:nth-child(1)',
@@ -193,10 +220,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
               console.log(`${key}:`, details[key] || '未找到');
             }
 
-            return details;
+            const extra = await globalThis.Media.detail();
+            if (!extra.description) throw Error('未读取到完整商品文案');
+            return {...details, ...extra};
           }
         });
 
+        if (!result?.result) throw Error('详情页不可读，请检查访问状态');
         if (!responseReceived) {
           responseReceived = true;
           sendResponse({ success: true, details: result.result });
@@ -224,4 +254,4 @@ function cleanupAll() {
   activeTabs.clear();
 }
 
-chrome.runtime.onSuspend.addListener(cleanupAll); 
+chrome.runtime.onSuspend.addListener(cleanupAll);
