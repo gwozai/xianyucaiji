@@ -4,14 +4,18 @@ globalThis.Insights = (() => {
     return match ? Number(match[1])*(match[2]?10000:1) : null;
   }
   function analyze(result) {
-    const {seller={},products}=result;
+    const {seller={}}=result;
+    const products=result.products.filter(p=>p.source!=='recommendation');
+    const related=result.products.length-products.length;
     const prices=products.map(p=>number(p.price)).filter(Number.isFinite).sort((a,b)=>a-b);
     const n=prices.length;
     const ranking=products.map(p=>({id:p.id,title:p.title||p.description?.slice(0,40),want:number(p.wantCount),views:number(p.viewCount)}))
       .filter(p=>p.want!==null).sort((a,b)=>b.want-a.want);
     const reviews=seller.reviews?.items || [];
     const issues=[];
-    if (Number.isInteger(seller.listingCount) && seller.listingCount>products.length+(result.stats?.skipped||0))
+    const limited=products.filter(p=>result.relatedLimit && p.status==='success' && (p.recommendedIds?.length||0)<result.relatedLimit);
+    if(limited.length) issues.push(limited.length+' 件主商品的推荐少于设定数量，可查看 recommendationStatus。');
+    if ((result.startPage||1)===1 && Number.isInteger(seller.listingCount) && seller.listingCount>products.length+(result.stats?.skipped||0))
       issues.push('主页标注 '+seller.listingCount+' 件，本次扫描到 '+(products.length+(result.stats?.skipped||0))+' 件。');
     if(result.collectDetail) {
       const incomplete=products.filter(p=>!p.description || !p.detailImages?.length || p.imageStatus==='partial');
@@ -20,7 +24,7 @@ globalThis.Insights = (() => {
     if (seller.reviews?.status==='partial') issues.push('评价或配图仅部分读取，请对照页面标注数量。');
     if (seller.reviews?.missingPictureRows) issues.push('有图评价与已读取的图片记录相差 '+seller.reviews.missingPictureRows+' 条。');
     return {issues,scope:result.incremental?'本次新增或重试商品':'本次采集商品', listed:seller.listingCount??null,
-      products:products.length,descriptions:products.filter(p=>p.description).length,
+      related, products:products.length,descriptions:products.filter(p=>p.description).length,
       withGallery:products.filter(p=>p.detailImages?.length).length,
       price:n?{count:n,min:prices[0],max:prices.at(-1),median:+((prices[(n-1)>>1]+prices[n>>1])/2).toFixed(2),
         average:+(prices.reduce((a,b)=>a+b,0)/n).toFixed(2)}:null,
@@ -69,7 +73,11 @@ globalThis.Insights = (() => {
       a.mostWanted.map((p,i)=>block('p',(i+1)+'. '+p.want+' 人想要　'+(p.title||p.id))).join('')+
       block('h2','评价概况')+block('p','好评 '+(stats.positive??'未知')+' · 差评 '+(stats.negative??'未知')+' · 有图 '+(stats.withImages??'未知')+' · 主页标注 '+(s.creditReviewCount??'未知')+' · 首评正文记录 '+a.reviewCount+' · 追评 '+a.followUps+' · '+state(stats))+
       block('p',a.reviewThemes.length?'首评提及次数　'+a.reviewThemes.map(t=>t.term+' '+t.count).join('　'):'')+
-      block('h2','商品与文案')+products.map(p=>'<article>'+block('h3',p.title||p.id)+
+      block('h2','主商品与文案')+products.map((p,i)=>
+        (i===a.products?block('h2','追加推荐商品 · '+a.related+' 件')+block('small','推荐可能来自其他商家，不计入上方主商品统计。'):'')+
+        '<article id="item-'+e(p.id)+'">'+block('h3',p.title||p.id)+
+        (p.recommendedBy?.length?'来源商品 '+p.recommendedBy.map(id=>'<a href="#item-'+e(id)+'">'+e(id)+'</a>').join('、')+'<br>':'')+
+        (p.recommendedIds?block('p','发现推荐 '+p.recommendedIds.length+' 件'):'')+
         block('small','标价 '+(p.price??'未知')+'　想要 '+(p.wantCount??'未知')+'　浏览 '+(p.viewCount??'未知'))+
         '　<a href="https://www.goofish.com/item?id='+encodeURIComponent(p.id)+'">商品页</a>'+
         block('p',p.description||p.error||'未读取到详情文案')+show('products/'+p.id+'/')+'</article>').join('')+

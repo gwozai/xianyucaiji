@@ -13,7 +13,7 @@ globalThis.Timeline = (() => {
       positive:node.querySelector('[class*="goodRate--"]') ? true : null,
       images:Media.unique(pictures.map(Media.source)), followUps:parts(append), replies:parts(reply)};
   }
-  async function feed(root, type, expected, progress, onPage) {
+  async function feed(root, type, expected, progress, onPage, delayMs=0) {
     const isReview = type === 'reviews';
     const label = isReview ? '评价' : '动态';
     const tab = [...root().querySelectorAll('[class*="tabWrap--"] :is(li,[class*="li--"]),[role="tab"]')]
@@ -70,6 +70,7 @@ globalThis.Timeline = (() => {
         if (!Number.isInteger(expected)) result.status='end_reached';
         break;
       }
+      await Media.wait(delayMs);
       const last = nodes.at(-1);
       const more=[...panel.querySelectorAll('button,[role="button"]')].find(el=>/^(加载更多|查看更多评价|更多动态)$/.test(text(el)));
       if (next || more) (next || more).click();

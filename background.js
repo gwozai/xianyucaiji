@@ -1,4 +1,5 @@
-importScripts('collection.js', 'webhook.js', 'insights.js');
+importScripts('collection.js', 'webhook.js', 'insights.js','image-fetch.js','picui.js');
+chrome.tabs.onRemoved.addListener(tabId=>chrome.storage.session.remove('picTicket:'+tabId));
 let activeTabs = new Set();
 
 const __OSS_TOKEN = "OSS-NOTICE-3E5F8A7C-2025-09";
@@ -18,6 +19,10 @@ const ready = (async function __verifyOssNoticeBG() {
 })();
 
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (request.action==='uploadPic' || request.action==='closeUpload') {
+    PicUI.send(request,sender).then(sendResponse,e=>sendResponse({error:e.message,stop:!!e.stop}));
+    return true;
+  }
   if (request.action === 'archive') {
     const hash=encodeURIComponent(Collection.key(request));
     const url=chrome.runtime.getURL('archive.html?batch='+encodeURIComponent(request.batchId)+'#'+hash);
@@ -106,9 +111,6 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     };
 
     async function createTab(url) {
-      // 创建新标签页时添加随机延迟
-      await new Promise(resolve => setTimeout(resolve, 1000 + Math.random() * 2000));
-
       return chrome.tabs.create({
         url: url,
         active: false
@@ -118,7 +120,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     (async () => {
       let tab = null;
       try {
-        // 设置55秒总超时
+        const related=request.related;
+        const extraTime=related?.limit ? Math.min(150000,15000+related.limit*1500)+5000 : 0;
         await ready;
         if (!__OSS_OK) throw Error("NOTICE 校验失败");
         timeoutId = setTimeout(() => {
@@ -127,7 +130,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             responseReceived = true;
             sendResponse({ success: false, error: '获取详情超时' });
           }
-        }, 55000);
+        }, 55000+extraTime);
 
         // 创建新标签页
         if (!Collection.productId(request.url)) throw Error('无效商品地址');
@@ -140,7 +143,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         // 执行数据采集脚本
         const [result] = await chrome.scripting.executeScript({
           target: { tabId: tab.id },
-          func: async () => {
+          args:[related || null],
+          func: async (related) => {
             const selectors = {
               location: {
                 primary: '#content > div.item-container--yLJD5VZj > div.item-user-container--fbTUeNre > a > div > div.item-user-info-text--tKOlwunK > div.item-user-info-intro--ZN1A0_8Y > div:nth-child(1)',
@@ -222,6 +226,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
             const extra = await globalThis.Media.detail();
             if (!extra.description) throw Error('未读取到完整商品文案');
+            if(related?.limit) {
+              try { Object.assign(extra,await globalThis.Recommendations.collect(related)); }
+              catch { extra.recommendationStatus='error'; }
+            }
             return {...details, ...extra};
           }
         });

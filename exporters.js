@@ -1,3 +1,7 @@
+function sourceColumns(product) {
+  return [product.source==='recommendation'?'推荐商品':'主商品',(product.recommendedBy||[]).join('、')];
+}
+
 /**
  * 清理数据值
  * @param {string} value - 原始值
@@ -54,7 +58,7 @@ function cleanValue(value, type) {
 function exportToCSV(products, keyword, withDetails = true) {
 	try {
 		// 根据是否包含详情决定表头
-		const headers = withDetails ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案'] : ['序号', '商品封面',
+		const headers = withDetails ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案', '来源类型', '来源商品ID'] : ['序号', '商品封面',
 			'商品链接'
 		];
 
@@ -71,7 +75,8 @@ function exportToCSV(products, keyword, withDetails = true) {
 					cleanValue(product.viewCount, 'viewCount'),
 					cleanValue(product.price, 'price'),
 					cleanValue(product.shopName),
-					cleanValue(product.description, 'description')
+					cleanValue(product.description, 'description'),
+          ...sourceColumns(product)
 				]);
 			} else {
 				rows.push([
@@ -126,7 +131,7 @@ async function toDataURL(url) {
  */
 async function exportToHTML(products, keyword, withDetails = true) {
   const headers = withDetails
-    ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案']
+    ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案', '来源类型', '来源商品ID']
     : ['序号', '商品封面', '商品链接'];
 
   const coverList = await Promise.all(products.map(p => p.coverImage ? toDataURL(p.coverImage) : ''));
@@ -149,6 +154,7 @@ async function exportToHTML(products, keyword, withDetails = true) {
   <td class="num price">${isNaN(price) ? '' : price}</td>
   <td>${cleanValue(p.shopName || '', '')}</td>
   <td class="desc-cell"><div class="desc clamp">${cleanValue(p.description || '', 'description')}</div><button type="button" class="link-btn view-desc">查看</button></td>
+  ${sourceColumns(p).map(value=>`<td>${value}</td>`).join('')}
 </tr>`;
     } else {
       return `<tr class="data-row" data-want="" data-view="" data-price="">
@@ -344,7 +350,7 @@ ${rowsHtml}
  */
 async function exportToExcelStrict(products, keyword, withDetails = true) {
   const headers = withDetails
-    ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案']
+    ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案', '来源类型', '来源商品ID']
     : ['序号', '商品封面', '商品链接'];
 
   // 将封面转为 dataURL（失败则保留原URL）
@@ -389,6 +395,7 @@ async function exportToExcelStrict(products, keyword, withDetails = true) {
 <td style="padding:4px;">${cleanValue(p.price || '', 'price')}</td>
 <td style="padding:4px;">${cleanValue(p.shopName || '', '')}</td>
 <td style="padding:4px;">${cleanValue(p.description || '', 'description')}</td>
+${sourceColumns(p).map(value=>`<td>${value}</td>`).join('')}
 </tr>`;
     } else {
       return `<tr height="${rowHeightPx}" style="height:${rowHeightPt}pt; mso-height-source:exactly; mso-row-height:${rowHeightPt};">
@@ -433,7 +440,7 @@ async function exportToExcel(products, keyword, withDetails = true) {
   try {
     if (!window.XlsxLite) throw new Error('XlsxLite not loaded');
     const headers = withDetails
-      ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案']
+      ? ['序号', '商品封面', '商品链接', '发布地', '想要数', '浏览量', '价格', '店铺名称', '产品文案', '来源类型', '来源商品ID']
       : ['序号', '商品封面', '商品链接'];
 
     const rows = [headers];
@@ -449,7 +456,8 @@ async function exportToExcel(products, keyword, withDetails = true) {
           (p.viewCount || '').toString(),
           (p.price || '').toString(),
           (p.shopName || '').toString(),
-          (p.description || '').toString()
+          (p.description || '').toString(),
+          ...sourceColumns(p)
         ]);
       } else {
         rows.push([idx, '', p.url || '']);

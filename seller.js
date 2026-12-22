@@ -73,7 +73,7 @@ globalThis.Seller = (() => {
     return {positive:count('好评'), negative:count('差评'), withImages:count('有图'), fromBuyers:count('来自买家')};
   }
 
-  async function reviews(seller, progress, checkpoint) {
+  async function reviews(seller, progress, checkpoint, delayMs) {
     for (const type of ['reviews','activity']) {
       if (seller[type]?.status === 'complete') continue;
       const expected = type==='reviews' ? seller.creditReviewCount : null;
@@ -84,7 +84,7 @@ globalThis.Seller = (() => {
         await checkpoint();
       };
       try {
-        const result=await Timeline.feed(root,type,expected,progress,persist);
+        const result=await Timeline.feed(root,type,expected,progress,persist,delayMs);
         await persist(result);
       } catch(e) {
         seller[type]={...seller[type],status:'error',error:e.message};
@@ -108,7 +108,7 @@ globalThis.Seller = (() => {
       });
   }
 
-  async function* scan(seller, limit, saved, progress) {
+  async function* scan(seller, limit, saved, progress, delayMs=0) {
     const check = () => {
       if (location.pathname !== '/personal' || new URL(location.href).searchParams.get('userId') !== seller.id)
         throw Error('商家主页已切换，请重新开始');
@@ -127,7 +127,7 @@ globalThis.Seller = (() => {
     const seen = new Set();
     for (let page=1;page<=limit;page++) {
       check();
-      progress(page, limit, '读取商家在售商品');
+      progress(page, limit, page<=saved?'定位目标批次':'读取商家在售商品');
       let links = [];
       for (let i=0;i<16;i++) {
         check();
@@ -157,6 +157,7 @@ globalThis.Seller = (() => {
       if (page === limit || (typeof total === 'number' && total > 0 && seen.size >= total)) return;
       const next = root().querySelector('button[aria-label="下一页"],button[class*="next" i],[class*="pagination"] button:last-child');
       if (next?.disabled) return;
+      await pause(delayMs);
       if (next) next.click();
       else window.scrollTo(0, document.documentElement.scrollHeight);
       await pause(1200);

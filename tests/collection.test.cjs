@@ -114,3 +114,143 @@ test('同一张图片保留已展示的较大尺寸',()=>{
   const images=['a.jpg_220x100.jpg','b.jpg','a.jpg_800x800.jpg','a.jpg_240x200.jpg'];
   assert.deepEqual(Media.unique(images),[images[2],images[1]]);
 });
+
+test('商品范围包含两个端点，跳过前序页，恢复时保留范围',async()=>{
+  const env=fixture();
+  const scan=async function*(end,saved,ms){
+    assert.equal(end,3);
+    assert.equal(saved,1);
+    assert.equal(ms,500);
+    for (let page=1;page<=4;page++) yield {page,links:[item(page)]};
+  };
+  const config={...options,startPage:2,pageCount:3,delayMs:500,collectDetail:false};
+  const result=await run(config,{...env,scan});
+  assert.deepEqual(result.products.map(p=>p.id),['2','3']);
+  const restored=await run({...config,startPage:1,pageCount:1,mode:'resume',delayMs:1000},env);
+  assert.equal(restored.startPage,2);
+  assert.equal(restored.pageCount,3);
+  assert.equal(restored.delayMs,1000);
+  for(const [a,b] of [[3,2],[0,2],[1,101],[1.5,3]]) assert.throws(()=>Collection.validateRange(a,b));
+});
+
+test('范围未到达时不覆盖旧记录',async()=>{
+  const env=fixture();
+  const first=await run(options,env);
+  await assert.rejects(run({...options,startPage:3,pageCount:3},env),/未到达/);
+  assert.equal((await read(env.store,options)).batchId,first.batchId);
+});
+
+require('../picui.js');
+test('PicUI 使用私有 multipart、文件名前缀和按 key 删除',async t=>{
+  const calls=[];
+  t.mock.method(globalThis,'fetch',async (url,req)=>{
+    calls.push({url,req});
+    return Response.json({status:true,data:{key:'k1',links:{url:'https://example.org/test.png'}}});
+  });
+  const name=Collection.imageName('batch','products/123/detail/1','png');
+  assert.equal(name,'xianyu_batch_products_123_detail_1.png');
+  const record=await PicUI.upload('example',new Blob(['test']),name);
+  assert.equal(calls[0].req.body.get('permission'),'0');
+  assert.equal(calls[0].req.body.get('file').name,name);
+  assert.equal(calls[0].req.headers.Authorization,'Bearer example');
+  await PicUI.remove('example',record);
+  assert.equal(calls[1].url,'https://picui.cn/api/v1/images/k1');
+  assert.equal(calls[1].req.method,'DELETE');
+  await assert.rejects(PicUI.remove('example',{name:'other.png',key:'k1'}));
+  assert.equal(calls.length,2);
+});
+
+test('PicUI 导出不含 Token、删除 key 和删除链接',async()=>{
+  const env=fixture();
+  const result=await run({...options,collectDetail:false,uploadTicket:'demo-ticket'},{
+    ...env,async *scan(){yield {page:1,links:[{...item(1),coverImage:'https://img.alicdn.com/test.jpg'}]};}
+  });
+  const ref=Collection.imageRef(result.batchId,result.products[0].coverImage);
+  await env.store.set({[ref]:{name:'xianyu_test.jpg',key:'private-key',url:'https://example.org/test.jpg',delete_url:'private-link'}});
+  const report=await read(env.store,result);
+  assert.equal(report.picui[0].hostedUrl,'https://example.org/test.jpg');
+  assert.doesNotMatch(JSON.stringify(report),/private-key|private-link|demo-ticket/);
+});
+
+test('并发 3 时，相邻详情任务仍按 0.5 秒间隔启动',async()=>{
+  const calls=[];
+  await run({...options,concurrentCount:3,delayMs:500},{
+    ...fixture(),
+    async detail(){calls.push(performance.now());return {status:'success'};}
+  });
+  assert.equal(calls.length,3);
+  for (let i=1;i<calls.length;i++) assert.ok(calls[i]-calls[i-1]>=475);
+});
+
+test('默认每件 10 个推荐，过滤主商品和重复卡片，共享来源且只追加一层',async()=>{
+  const env=fixture(), calls=[];
+  const r=await run(options,{...env,async detail(url,feed){
+    const id=productId(url);
+    calls.push([id,feed?.limit]);
+    return {status:'success',price:feed?'20':'100',recommendations:feed?
+      [item('2'),item('4'),item('4'),...Array.from({length:13},(_,i)=>item(5+i))]:[item(999)]};
+  }});
+  assert.equal(r.stats.primary,3);
+  assert.equal(r.stats.related,10);
+  assert.equal(r.products.length,13);
+  assert.equal(calls.filter(([,n])=>n===10).length,3);
+  assert.equal(calls.filter(([,n])=>!n).length,10);
+  assert.deepEqual(r.products[3].recommendedBy,['1234567890123456789','2','3']);
+  assert.ok(!r.products.some(p=>p.id==='999'));
+  assert.equal(r.analysis.price.average,20);
+  assert.equal(r.analysis.related,10);
+  assert.match(Insights.report(r,[]),/追加推荐商品/);
+});
+
+test('指定每件上限，断点只重试失败的追加商品，不读二级推荐',async()=>{
+  const env=fixture();
+  const a=await run({...options,relatedLimit:1},{...env,async detail(url,feed){
+    if(!feed) throw Error('未加载');
+    return {status:'success',recommendations:[item(77),item(88)]};
+  }});
+  assert.equal(a.stats.failed,1);
+  assert.equal(a.stats.related,1);
+  const calls=[];
+  const b=await run({...options,mode:'resume',relatedLimit:9},{...env,async detail(url,feed){
+    calls.push([productId(url),feed]);
+    return {status:'success'};
+  }});
+  assert.deepEqual(calls,[['77',null]]);
+  assert.equal(b.stats.success,4);
+  assert.equal(b.relatedLimit,1);
+  assert.equal(b.products.at(-1).recommendedBy.length,3);
+});
+
+test('禁用追加或只抓列表时不扩展，非法上限被拒绝',async()=>{
+  for(const config of [{relatedLimit:0},{collectDetail:false,relatedLimit:10}]){
+    const r=await run({...options,...config},{...fixture(),async detail(url,feed){
+      assert.equal(feed,null);
+      return {status:'success',recommendations:[item(42)]};
+    }});
+    assert.equal(r.stats.related,0);
+    assert.equal(r.stats.success,3);
+  }
+  await assert.rejects(run({...options,relatedLimit:101},fixture()),/推荐数量/);
+});
+
+test('推荐列表按滚动更新，达到上限停止，无新增也能退出',async t=>{
+  let scrolls=0, ids=['1'], next=2;
+  const feed={innerText:'推荐',querySelectorAll:()=>ids.map(id=>({
+    href:item(id).url,innerText:'推荐商品',getClientRects:()=>[{}],
+    querySelector:()=>null,scrollIntoView(){}
+  }))};
+  const before=['window','document','location'].map(k=>[k,globalThis[k]]);
+  t.after(()=>{for(const [k,v] of before) if(v===undefined) delete globalThis[k]; else globalThis[k]=v;});
+  globalThis.location={href:item(1).url};
+  globalThis.document={documentElement:{scrollHeight:123},querySelectorAll:()=>[feed]};
+  globalThis.window={scrollBy(){},scrollTo(){scrolls++;if(next<6) ids=[String(next++)];}};
+  t.mock.method(Media,'wait',async()=>{});
+  const first=await Recommendations.collect({limit:3,exclude:['2']});
+  assert.deepEqual(first.recommendations.map(p=>p.id),['3','4','5']);
+  assert.equal(first.recommendationStatus,'limit');
+  assert.equal(scrolls,4);
+  const stalled=await Recommendations.collect({limit:10});
+  assert.equal(stalled.recommendationStatus,'stalled');
+  assert.equal(stalled.recommendations.length,1);
+  assert.ok(scrolls<=10);
+});

@@ -104,13 +104,14 @@ async function goToNextPage() {
  * @param {string} url - 商品链接
  * @returns {Promise<Object>} 商品详情
  */
-async function fetchProductDetail(url) {
+async function fetchProductDetail(url, related) {
 	try {
 		console.log('开始获取商品详情:', url);
 
 		const response = await new Promise((resolve, reject) => {
 			chrome.runtime.sendMessage({
 				action: 'fetchDetail',
+        related,
 				url: url
 			}, (response) => {
 				if (chrome.runtime.lastError) {
@@ -187,76 +188,11 @@ async function __verifyNotice() {
 	}
 }
 
-/**
- * 模拟人类行为的延迟函数
- * @returns {Promise<void>}
- */
-async function humanDelay() {
-	const base = 1000; // 基础延迟1秒
-	const random = Math.random() * 2000; // 随机增加0-2秒
-	await new Promise(resolve => setTimeout(resolve, base + random));
-}
-
-/**
- * 模拟人类滚动行为
- */
-async function humanScroll() {
-	const height = document.documentElement.scrollHeight;
-	const steps = Math.floor(5 + Math.random() * 5); // 5-10步随机滚动
-
-	for (let i = 0; i < steps; i++) {
-		const nextPos = Math.floor((i + 1) * height / steps);
-		window.scrollTo({
-			top: nextPos,
-			behavior: 'smooth'
-		});
-		await humanDelay();
-	}
-}
-
-/**
- * 生成随机的鼠标移动
- */
-async function simulateMouseMovement() {
-	const x = Math.floor(Math.random() * window.innerWidth);
-	const y = Math.floor(Math.random() * window.innerHeight);
-
-	const event = new MouseEvent('mousemove', {
-		view: window,
-		bubbles: true,
-		cancelable: true,
-		clientX: x,
-		clientY: y
-	});
-
-	document.dispatchEvent(event);
-	await humanDelay();
-}
-
-/**
- * 模拟用户浏览行为
- */
-async function simulateBrowsing() {
-	await humanScroll();
-	await simulateMouseMovement();
-
-	// 随机点击一些安全的元素
-	const safeElements = document.querySelectorAll('img, span, div');
-	if (safeElements.length > 0) {
-		const randomElement = safeElements[Math.floor(Math.random() * safeElements.length)];
-		randomElement.scrollIntoView({
-			behavior: 'smooth'
-		});
-		await humanDelay();
-	}
-}
-
-
-async function* scanPages(limit, savedPage) {
+async function* scanPages(limit, savedPage, delayMs) {
   let previous;
   for (let page = 1; page <= limit; page++) {
-    sendProgress(page, limit, page <= savedPage ? '定位已保存的页码' : '采集商品链接');
-    if (page > savedPage) await simulateBrowsing();
+    sendProgress(page, limit, page <= savedPage ? '定位目标页' : '采集商品链接');
+    if (page>1) await Media.wait(delayMs);
     const links = await collectCurrentPageLinks();
     const signature = links.map(link => Collection.productId(link.url)).join(',');
     if (!signature) throw Error('没有找到商品，请在搜索标签页检查登录状态和搜索结果');
@@ -264,21 +200,45 @@ async function* scanPages(limit, savedPage) {
     previous = signature;
     if (page > savedPage) yield {page, links};
     if (page < limit && !await goToNextPage()) {
-      if (page <= savedPage) throw Error('未能定位到断点后的页面');
+      if (page <= savedPage) throw Error('未到达起始页或断点，请检查页码范围');
       break;
     }
   }
+}
+
+async function uploadImages(result,ticket) {
+  const assets=[...new Map(Insights.plan(result).map(a=>[a.url,a])).values()];
+  let failed=0,stop;
+  for (const [i,asset] of assets.entries()) {
+    sendProgress(i+1,assets.length,'上传 PicUI 图片');
+    const ref=Collection.imageRef(result.batchId,asset.url);
+    if ((await chrome.storage.local.get(ref))[ref]?.url) continue;
+    try {
+      if (stop) throw Error(stop);
+      const response=await chrome.runtime.sendMessage({action:'uploadPic',asset,batchId:result.batchId,ticket});
+      if (response?.stop) stop=response.error;
+      if (!response?.ok) throw Error(response?.error||'图床未响应');
+    } catch(e) {
+      failed++;
+      await chrome.storage.local.set({[ref]:{error:e.message}});
+    }
+  }
+  return 'PicUI 已上传 '+(assets.length-failed)+' 张，失败 '+failed+' 张'+(stop?'，'+stop:'');
 }
 
 async function execute(request) {
   await __verifyNotice();
   return navigator.locks.request(Collection.key(request), {ifAvailable: true}, async lock => {
     if (!lock) throw Error('该任务正在运行');
-    const result = await Collection.run(request, {
+    let result = await Collection.run(request, {
       store: chrome.storage.local, reviews: Seller.reviews,
-      scan: request.seller ? (limit, saved) => Seller.scan(request.seller, limit, saved, sendProgress) : scanPages, detail: fetchProductDetail, progress: sendProgress
+      scan: request.seller ? (limit, saved, ms) => Seller.scan(request.seller, limit, saved, sendProgress, ms) : scanPages, detail: fetchProductDetail, progress: sendProgress
     });
     const outputs = [];
+    if (request.uploadTicket) {
+      outputs.push(await uploadImages(result,request.uploadTicket));
+      result=await Collection.read(chrome.storage.local,request);
+    }
     if (request.token) {
       try {
         const reply = await chrome.runtime.sendMessage({
@@ -302,6 +262,8 @@ async function execute(request) {
 chrome.runtime.onMessage.addListener((request, sender, respond) => {
   if (request.action === 'ping') respond({status: 'ok'});
   if (request.action !== 'collect') return false;
-  execute(request).then(respond, e => respond({success: false, error: e.message}));
+  execute(request).finally(async()=>{
+    if(request.uploadTicket) await chrome.runtime.sendMessage({action:'closeUpload',ticket:request.uploadTicket}).catch(()=>{});
+  }).then(respond, e => respond({success: false, error: e.message}));
   return true;
 });

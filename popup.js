@@ -59,13 +59,17 @@ document.addEventListener('DOMContentLoaded', () => {
   const $ = id => document.getElementById(id);
   let sellerMode = true, seller;
   function setSource(active) {
-    if(sellerMode!==active) pageCountInput.value = active ? 100 : 5;
+    if(sellerMode!==active) {
+      pageCountInput.value = active ? 100 : 5;
+      $('startPage').value = 1;
+    }
     sellerMode = active;
     $('bySeller').setAttribute('aria-pressed', String(active));
     $('byKeyword').setAttribute('aria-pressed', String(!active));
     $('sellerPanel').hidden = !active;
     $('searchPanel').hidden = active;
-    $('limit').textContent = active ? '最多加载批次' : '采集页数';
+    $('begin').textContent = active ? '起始批次' : '起始页';
+    $('limit').textContent = active ? '结束批次' : '结束页';
     startButton.textContent = active ? '采集商家商品' : '采集搜索结果';
     $('status').textContent = active ? '选择 ZIP 保存图片文件和离线报告' : '按关键词搜索商品';
   }
@@ -100,15 +104,29 @@ document.addEventListener('DOMContentLoaded', () => {
     return {keyword, collectDetail: collectDetailCheckbox.checked};
   }
 
-  async function authorize() {
-    const url = Collection.endpoint($('hook').value.trim());
-    const origins = [url.protocol + '//' + url.hostname + '/*'];
+  function syncRelated() {
+    $('related').disabled=!collectDetailCheckbox.checked;
+    $('relatedCount').disabled=$('related').disabled || !$('related').checked;
+    $('relatedHint').textContent=$('related').disabled ? '开启逐件详情后可追加推荐' :
+      $('related').checked ? '只追加一层，重复商品只采一次' : '仅采集原列表商品';
+  }
+  $('related').onchange=collectDetailCheckbox.onchange=syncRelated;
+  $('cloud').onchange = () => {
+    $('credentials').hidden = !$('cloud').checked;
+    if (!$('cloud').checked) $('picToken').value='';
+  };
+  $('manage').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('picui.html')});
+  async function authorize(cloud=false) {
+    const url = $('hook').value.trim() ? Collection.endpoint($('hook').value.trim()) : null;
+    if (!url && !cloud) throw Error('请填写 Webhook 地址');
+    const origins = url ? [url.protocol + '//' + url.hostname + '/*'] : [];
+    if (cloud) origins.push('https://picui.cn/*');
     if (!await chrome.permissions.request({origins})) throw Error('未授权接收地址');
-    return url.href;
+    return url?.href;
   }
 
   function summary({stats: s}) {
-    return '成功 ' + s.success + '，失败 ' + s.failed + '，待处理 ' + s.pending + '，跳过 ' + s.skipped;
+    return (s.related ? '主商品 '+s.primary+' 件，追加 '+s.related+' 件，' : '') + '成功 ' + s.success + '，失败 ' + s.failed + '，待处理 ' + s.pending + '，跳过 ' + s.skipped;
   }
 
   async function history(send,archive=false) {
@@ -141,7 +159,12 @@ document.addEventListener('DOMContentLoaded', () => {
     setSource(!!last.seller);
     if (!last.seller) keywordInput.value = last.keyword;
     collectDetailCheckbox.checked = last.collectDetail;
+    $('related').checked=last.relatedLimit!==0;
+    $('relatedCount').value=last.relatedLimit || 10;
+    syncRelated();
     pageCountInput.value = last.pageCount;
+    $('startPage').value = last.startPage || 1;
+    $('delay').value = (last.delayMs ?? 2000)/1000;
     const name = Collection.key(last);
     const receipt = 'receipt:' + name;
     const saved = await chrome.storage.local.get([name, receipt]);
@@ -172,12 +195,18 @@ document.addEventListener('DOMContentLoaded', () => {
     if (!__OSS_OK) return log('请稍后重试或检查 NOTICE.txt');
     startButton.disabled = true;
     try {
-      const address = $('hook').value.trim() ? await authorize() : null;
+      const cloud = $('cloud').checked;
+      const secret = cloud ? $('picToken').value.trim() : '';
+      if (cloud && !secret) throw Error('请填入 PicUI Token');
+      const address = ($('hook').value.trim() || cloud) ? await authorize(cloud) : null;
       if (sellerMode && !seller) await identify();
       const options = selection();
       const mode = $('mode').value;
       const concurrentCount = $('concurrentCount').valueAsNumber;
       let pageCount = pageCountInput.valueAsNumber;
+      let startPage = $('startPage').valueAsNumber;
+      const delayMs = $('delay').valueAsNumber * 1000;
+      if (!delayMs || !$('delay').checkValidity()) throw Error('等待间隔为 0.5–120 秒，按 0.5 秒递增');
       if (!$('concurrentCount').checkValidity() || !concurrentCount ||
           !pageCountInput.checkValidity() || !pageCount) throw Error('页数应为 1–100，并发数为 1–5');
       const exportType = $('exportType').value;
@@ -186,11 +215,29 @@ document.addEventListener('DOMContentLoaded', () => {
       if (mode === 'resume') {
         if (!previous) throw Error('当前关键词和详情选项没有断点');
         pageCount = previous.pageCount;
+        startPage = previous.startPage || 1;
+        $('startPage').value=startPage;
+        pageCountInput.value=pageCount;
       } else if (previous && !previous.finished && !confirm('新任务会替换当前断点，继续吗？')) return;
-      await chrome.storage.local.set({last: {...options, pageCount}});
+      if(mode==='resume'){
+        $('related').checked=!!previous.relatedLimit;
+        $('relatedCount').value=previous.relatedLimit || 10;
+        syncRelated();
+      }
+      if (!$('relatedCount').checkValidity()) throw Error('推荐数量为 1–100 的整数');
+      options.relatedLimit=$('relatedCount').disabled ? 0 : $('relatedCount').valueAsNumber;
+      Collection.validateRange(startPage,pageCount);
+      await chrome.storage.local.set({last: {...options, startPage,pageCount,delayMs}});
       log('正在打开采集页，采集期间请保留该标签页');
       const tabId = await openSource(options);
-      let token;
+      let token, uploadTicket;
+      if (cloud) {
+        uploadTicket=crypto.randomUUID();
+        await chrome.storage.session.set({['picTicket:'+tabId]:{id:uploadTicket,secret}});
+        $('picToken').value='';
+        $('cloud').checked=false;
+        $('credentials').hidden=true;
+      }
       if (address) {
         token = crypto.randomUUID();
         await chrome.storage.session.set({['delivery:' + token]: {
@@ -199,7 +246,7 @@ document.addEventListener('DOMContentLoaded', () => {
         $('hook').value = '';
       }
       const reply = await chrome.tabs.sendMessage(tabId, {
-        action: 'collect', ...options, mode, pageCount, concurrentCount, token,
+        action: 'collect', ...options, mode, startPage, pageCount, delayMs, concurrentCount, token, uploadTicket,
         exportType
       });
       if (!reply?.success) throw Error(reply?.error || '任务中断，请选择恢复');

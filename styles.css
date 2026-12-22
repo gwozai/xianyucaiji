@@ -16,3 +16,13 @@ input[type=checkbox]{width:17px;height:17px;margin:0;accent-color:#087566}
 output{display:block;margin:8px 0 12px;text-align:center;overflow-wrap:anywhere}
 details{border-top:1px solid #e2e9eb;padding:10px 0;font-size:13px}summary{font-weight:550}details button{margin-top:6px}p{margin:7px 0}
 #progress{margin-top:10px;font-size:12px}.progress-status{float:right}.bar{height:4px;border-radius:3px;background:#eff4f5;margin-top:5px}.progress-fill{background:#138272;height:100%}
+.cloudRow{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.cloudRow .toggle{margin:0}
+.cloudRow button{font-size:12px;padding:5px 10px}
+.grid{gap:8px 14px}
+.grid input,.grid select{padding:6px 9px}
+.relatedRow{display:flex;align-items:center;justify-content:space-between}
+.relatedRow .toggle{margin:0}
+#relatedCount{display:inline-block;width:68px;margin:0 3px;padding:5px 7px}
+#relatedHint{display:block;margin:4px 0 12px}
+input:disabled{opacity:.55}
