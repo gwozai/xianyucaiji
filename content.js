@@ -33,6 +33,10 @@ async function collectCurrentPageLinks() {
 
 					return {
 						url: link.href,
+            title:link.querySelector('[class*="main-title"],[class*="row1-wrap-title"]')?.innerText.trim()||imgElement?.alt||'',
+            listingText:link.innerText.trim(),
+            price:link.querySelector('[class*="price-wrap"]')?.innerText.replace(/\s/g,'')||null,
+            wantCount:link.innerText.match(/([\d.]+万?)人想要/)?.[1]||null,
 						coverImage: coverImage
 					};
 				})

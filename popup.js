@@ -64,24 +64,19 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelector('main').classList.toggle('single', single);
     $('byItem').setAttribute('aria-pressed', String(single));
     $('itemPanel').hidden = !single;
-    if(sellerMode!==active) {
-      pageCountInput.value = active ? 100 : 5;
-      $('startPage').value = 1;
-    }
     sellerMode = active;
     $('bySeller').setAttribute('aria-pressed', String(active));
     $('byKeyword').setAttribute('aria-pressed', String(!active && !single));
     $('sellerPanel').hidden = !active;
     $('searchPanel').hidden = active || single;
+    window.dispatchEvent(new Event('sourceChanged'));
     if (single) {
       startButton.textContent = '采集这件商品';
       $('status').textContent = '采集商品全文和详情图，不扫描商家主页';
       return;
     }
-    $('begin').textContent = active ? '起始批次' : '起始页';
-    $('limit').textContent = active ? '结束批次' : '结束页';
     startButton.textContent = active ? '采集商家商品' : '采集搜索结果';
-    $('status').textContent = active ? '选择 ZIP 保存图片文件和离线报告' : '按关键词搜索商品';
+    $('status').textContent = active ? '可直接粘贴完整分享口令' : '按关键词搜索商品';
   }
   function display(value) {
     seller = value;
@@ -135,70 +130,40 @@ document.addEventListener('DOMContentLoaded', () => {
     $('picToken').dispatchEvent(new Event('input'));
   }
   $('cloud').onchange = () => {
-    $('credentials').hidden = !$('cloud').checked;
     if (!$('cloud').checked) resetTokenInput();
   };
   $('manage').onclick = () => chrome.tabs.create({url:chrome.runtime.getURL('picui.html')});
-  const hookKey = 'webhook.settings';
   function hookSettings() {
-    return JSON.parse(localStorage.getItem(hookKey) || '{}');
+    return {address:Vault.state.webhook,enabled:Vault.state.enabled};
   }
   function renderHook() {
     const {address,enabled} = hookSettings();
+    $('hookBrief').textContent=enabled?'已启用':address?'已暂停':'未配置';
     $('hookRow').hidden = $('forgetHook').hidden = !address;
     $('autoHook').checked = !!enabled;
     $('hookHost').textContent = address ? (address.startsWith('http:') ? 'HTTP 明文 · ' : '') + new URL(address).host : '';
     $('hook').placeholder = address ? '已保存，输入新地址可替换' : 'https://…/webhook/…';
     $('hookStatus').textContent = address ? '已保存 · ' + $('hookHost').textContent + (enabled ? ' · 自动推送已开启' : ' · 已暂停') : '';
   }
-  async function showAgent(){
-    const {fishAgent,fishStatus}=await chrome.storage.local.get(['fishAgent','fishStatus']);
-    $('agentEnabled').checked=!!fishAgent;
-    $('agentStatus').textContent=fishAgent ? '设备 '+fishAgent.id.slice(0,8)+' · '+(fishStatus||'等待连接') : '调度未启用';
-  }
-  async function stopAgent(){
-    await chrome.storage.local.remove(['fishAgent','fishStatus']);
-    await chrome.alarms.clear('fishRefresh');
-    await showAgent();
-  }
-  $('agentEnabled').onchange=async()=>{
-    if (!$('agentEnabled').checked) return stopAgent();
-    try {
-      const address=hookSettings().address;
-      if(!address || $('hook').value.trim() || !/^\/webhook\/xianyu\/[a-zA-Z0-9_-]+$/.test(new URL(address).pathname))
-        throw Error('请先保存鱼集工作台的完整 Webhook 地址');
-      await authorize(false,address);
-      const id=(await chrome.storage.local.get('fishDevice')).fishDevice||crypto.randomUUID();
-      await chrome.storage.local.set({fishAgent:{address,id},fishDevice:id});
-      await chrome.runtime.sendMessage({action:'fishStart'});
-      await showAgent();
-    } catch(e){await stopAgent();$('hookStatus').textContent=e.message}
-  };
-  chrome.storage.onChanged.addListener(changes=>{
-    if(changes.fishStatus||changes.fishAgent)showAgent();
-  });
-  showAgent();
   renderHook();
-  window.addEventListener('storage', e => { if (e.key === hookKey) renderHook(); });
+  window.addEventListener('vaultChange',renderHook);
   $('saveHook').onclick = async () => {
     try {
-      const address = Collection.endpoint($('hook').value.trim()).href;
-      if(address!==hookSettings().address)await stopAgent();
-      localStorage.setItem(hookKey, JSON.stringify({address,enabled:true}));
-      $('hook').value = '';
-      renderHook();
-    } catch { $('hookStatus').textContent = '请检查 HTTP 或 HTTPS 地址和存储权限'; }
+      const address=Collection.endpoint($('hook').value.trim()).href;
+      await Vault.edit({webhook:address},true);
+      $('hook').value='';
+    } catch { $('hookStatus').textContent='请检查 HTTP 或 HTTPS 地址和存储权限'; }
   };
-  $('autoHook').onchange = () => {
-    localStorage.setItem(hookKey, JSON.stringify({...hookSettings(),enabled:$('autoHook').checked}));
-    renderHook();
+  $('autoHook').onchange = async () => {
+    try{await Vault.edit({},$('autoHook').checked)}
+    catch(e){renderHook();$('hookStatus').textContent=e.message}
   };
   $('forgetHook').onclick = async () => {
-    await stopAgent();
-    localStorage.removeItem(hookKey);
-    $('hook').value = '';
-    renderHook();
-    $('hookStatus').textContent = '地址已清除，正在运行的任务不受影响';
+    try{
+      await Vault.edit({webhook:null},false);
+      $('hook').value='';
+      $('hookStatus').textContent='地址已清除，正在运行的任务不受影响';
+    }catch(e){$('hookStatus').textContent=e.message}
   };
   $('testHook').onclick = async () => {
     $('testHook').disabled = true;
@@ -253,16 +218,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (last.item) $('itemLink').value = last.item.url;
     if (!last.item) {
       if (!last.seller) keywordInput.value = last.keyword;
-      collectDetailCheckbox.checked = last.collectDetail;
-      pageCountInput.value = last.pageCount;
-      $('startPage').value = last.startPage || 1;
     }
-    // Version 1.6.0 forced both values to zero for single items.
-    const legacyItem = last.item && last.delayMs === 0;
-    $('related').checked = legacyItem || last.relatedLimit !== 0;
-    $('relatedCount').value = last.relatedLimit || 10;
-    $('delay').value = (last.delayMs || 2000)/1000;
-    syncRelated();
     const name = Collection.key(last);
     const receipt = 'receipt:' + name;
     const saved = await chrome.storage.local.get([name, receipt]);
@@ -289,10 +245,13 @@ document.addEventListener('DOMContentLoaded', () => {
     throw Error('页面未就绪，请检查新标签页、登录状态和插件权限');
   }
 
-  startButton.onclick = async () => {
+  $('resumeJob').onclick=()=>{if(!startButton.disabled)run(true)};
+  startButton.onclick=()=>run(false);
+  async function run(resume) {
     if (!__OSS_OK) return log('请稍后重试或检查 NOTICE.txt');
     startButton.disabled = true;
     try {
+      if(await Vault.ready===false)throw Error('读取配置失败，请重新加载插件');
       const cloud = $('cloud').checked;
       const secret = cloud ? readPicToken() : '';
       if (cloud && !secret) throw Error('请填入 PicUI Token');
@@ -301,12 +260,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const address = (hook.enabled || cloud) ? await authorize(cloud, hook.enabled ? hook.address : null) : null;
       if (sellerMode && !seller) await identify();
       const options = await selection();
-      const mode = options.item ? 'full' : $('mode').value;
+      const mode = options.item ? 'full' : resume ? 'resume' : $('mode').value;
       const concurrentCount = options.item ? 1 : $('concurrentCount').valueAsNumber;
       let pageCount = options.item ? 1 : pageCountInput.valueAsNumber;
       let startPage = options.item ? 1 : $('startPage').valueAsNumber;
       const delayMs = $('delay').valueAsNumber * 1000;
-      if (!delayMs || !$('delay').checkValidity()) throw Error('等待间隔为 0.5–120 秒，按 0.5 秒递增');
+      if (!delayMs || !$('delay').checkValidity()) throw Error('等待间隔为 0.5–120 秒，最多三位小数');
       if (!options.item) {
         if (!$('concurrentCount').checkValidity() || !concurrentCount ||
             !pageCountInput.checkValidity() || !pageCount) throw Error('页数应为 1–100，并发数为 1–5');
@@ -318,18 +277,11 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!previous) throw Error('当前关键词和详情选项没有断点');
         pageCount = previous.pageCount;
         startPage = previous.startPage || 1;
-        $('startPage').value=startPage;
-        pageCountInput.value=pageCount;
       } else if (previous && !previous.finished && !confirm('新任务会替换当前断点，继续吗？')) return;
-      if(mode==='resume'){
-        $('related').checked=!!previous.relatedLimit;
-        $('relatedCount').value=previous.relatedLimit || 10;
-        syncRelated();
-      }
       if (!$('relatedCount').checkValidity()) throw Error('推荐数量为 1–100 的整数');
-      options.relatedLimit=$('relatedCount').disabled ? 0 : $('relatedCount').valueAsNumber;
+      options.relatedLimit=resume && !options.item ? previous.relatedLimit||0 : $('relatedCount').disabled ? 0 : $('relatedCount').valueAsNumber;
       Collection.validateRange(startPage,pageCount);
-      await chrome.storage.local.set({last: {...options, startPage,pageCount,delayMs}});
+      await chrome.storage.local.set({last: {...options, startPage,pageCount,delayMs,prefVersion:25}});
       log('正在打开采集页，采集期间请保留该标签页');
       const tabId = await openSource(options);
       let token, uploadTicket;
@@ -338,7 +290,7 @@ document.addEventListener('DOMContentLoaded', () => {
         await chrome.storage.session.set({['picTicket:'+tabId]:{id:uploadTicket,secret}});
         resetTokenInput();
         $('cloud').checked=false;
-        $('credentials').hidden=true;
+        $('cloud').dispatchEvent(new Event('change'));
       }
       if (address) {
         token = crypto.randomUUID();

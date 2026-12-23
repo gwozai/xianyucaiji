@@ -1,46 +1,61 @@
-// Loaded only by the two extension pages. The extension origin's localStorage
-// is separate from the storage of the visited pages and the collection database.
-function bindPicToken(input) {
-  const key = 'picui.savedToken';
-  const save = document.getElementById('saveToken');
-  const forget = document.getElementById('forgetToken');
-  const hint = document.getElementById('tokenHint');
-
-  function saved() {
-    try { return localStorage.getItem(key) || ''; }
-    catch { return ''; }
+// Only extension pages can migrate the legacy extension-origin localStorage.
+const Vault=(()=>{
+  let state={};
+  function apply(v){
+    state=v;
+    window.dispatchEvent(new Event('vaultChange'));
   }
-
-  function refresh() {
-    const present = !!saved();
-    input.placeholder = present ? '已保存 · 留空自动使用，输入新密钥可替换' : '输入 PicUI Token';
-    save.textContent = present ? '更新密钥' : '保存密钥';
-    save.disabled = !input.value.trim();
-    forget.hidden = !present;
-    hint.textContent = present ? '已保存在本机，采集和管理共用' : '不保存也可临时使用';
+  async function edit(changes,enabled,legacy=false){
+    const reply=await chrome.runtime.sendMessage({action:'vaultEdit',changes,enabled,legacy});
+    if(!reply?.ok)throw Error('保存失败，请检查格式与本机存储');
+    apply(reply.v);
   }
-
-  save.onclick = () => {
-    const value = input.value.trim();
-    if (!value) return;
-    try {
-      localStorage.setItem(key, value);
-      input.value = '';
-      refresh();
-    } catch { hint.textContent = '无法保存，请检查浏览器存储权限'; }
-  };
-  forget.onclick = () => {
-    try {
-      localStorage.removeItem(key);
-      input.value = '';
-      refresh();
-      hint.textContent = '已清除本机密钥';
-    } catch { hint.textContent = '清除失败，请检查浏览器存储权限'; }
-  };
-  input.addEventListener('input', refresh);
-  window.addEventListener('storage', event => {
-    if (event.key === key || event.key === null) refresh();
+  async function init(){
+    const {fishVault}=await chrome.storage.local.get('fishVault');
+    if(fishVault?.migrated)apply(fishVault);
+    else{
+      const hook=JSON.parse(localStorage.getItem('webhook.settings')||'{}');
+      const token=localStorage.getItem('picui.savedToken');
+      const changes={};
+      if(token)changes.picToken=token;
+      if(hook.address)changes.webhook=hook.address;
+      await edit(changes,!!hook.enabled,true);
+    }
+    localStorage.removeItem('picui.savedToken');
+    localStorage.removeItem('webhook.settings');
+  }
+  chrome.storage.onChanged.addListener((changes,area)=>{
+    if(area==='local'&&changes.fishVault)apply(changes.fishVault.newValue||{});
   });
+  const ready=init().catch(()=>{
+    const hint=document.getElementById('tokenHint');
+    if(hint)hint.textContent='读取配置失败，请重新加载插件';
+    return false;
+  });
+  return {get state(){return state},edit,ready};
+})();
+
+function bindPicToken(input){
+  const save=document.getElementById('saveToken'),forget=document.getElementById('forgetToken'),hint=document.getElementById('tokenHint');
+  function refresh(){
+    const present=!!Vault.state.picToken;
+    input.placeholder=present?'已保存 · 留空自动使用，输入新密钥可替换':'输入 PicUI Token';
+    save.textContent=present?'更新密钥':'保存密钥';
+    save.disabled=!input.value.trim();
+    forget.hidden=!present;
+    hint.textContent=present?'已保存，采集和管理共用':'不保存也可临时使用';
+  }
+  async function write(value){
+    try{
+      await Vault.edit({picToken:value});
+      input.value='';
+      refresh();
+    }catch(e){hint.textContent=e.message}
+  }
+  save.onclick=()=>write(input.value.trim());
+  forget.onclick=()=>write(null);
+  input.addEventListener('input',refresh);
+  window.addEventListener('vaultChange',refresh);
   refresh();
-  return () => input.value.trim() || saved();
+  return ()=>input.value.trim()||Vault.state.picToken||'';
 }

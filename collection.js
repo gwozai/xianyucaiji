@@ -115,7 +115,7 @@ globalThis.Collection = (() => {
       job.scanned = true;
       await save();
     }
-    if (job.seller && reviews) {
+    if (job.seller && reviews && (options.feeds?.reviews!==false||options.feeds?.activity!==false)) {
       progress(1, 1, '读取信用及评价');
       await reviews(job.seller,progress,()=>save(),job.delayMs);
       await save();
@@ -144,7 +144,7 @@ globalThis.Collection = (() => {
           const {recommendations,...details}=data;
           const row={...details,id:item.id,url:item.url,coverImage:item.coverImage || details.detailImages?.[0] || '',
             attemptedAt:new Date().toISOString(),source:isRelated?'recommendation':'primary'};
-          if(job.seller || isRelated) {
+          if(job.seller || isRelated || item.title || item.listingText) {
             row.title=item.title;
             row.listingText=item.listingText;
             row.detailImages ||= [];

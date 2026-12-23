@@ -25,14 +25,18 @@ globalThis.Seller = (() => {
     return {id, url: 'https://www.goofish.com/personal?userId=' + id};
   }
 
+  async function resolveAny(text) {
+    const value=parse(text);
+    if(!value.short)return {kind:'seller',value};
+    const target=await expand(value.short);
+    try{return {kind:'seller',value:parse(target)}}catch{return {kind:'item',value:parse(target,true)}}
+  }
+
   async function resolve(text, single = false) {
     const input = parse(text, single);
     const label = text.match(/「([^」\n]+?)的闲鱼号/)?.[1] || '';
     if (input.id) return single ? input : {...input, label};
-    const response = await fetch(input.short, {credentials:'omit', signal:AbortSignal.timeout(10000)});
-    if (!response.ok) throw Error('短链访问失败，请改用网页版链接');
-    const html = await response.text();
-    const target = html.match(/\bvar\s+url\s*=\s*['"]([^'"]+)['"]/)?.[1] || response.url;
+    const target = await expand(input.short);
     if (single) {
       const item = parse(target.replaceAll('\\/', '/').replaceAll('\\u0026', '&'), true);
       if (!item.id) throw Error('短链已失效，请复制网页版商品详情页链接');
@@ -41,6 +45,16 @@ globalThis.Seller = (() => {
     const seller = parse(target);
     if (!seller.id) throw Error('短链已失效，请粘贴网页版商家主页地址');
     return {...seller, label, shareUrl: input.short};
+  }
+
+  async function expand(short) {
+    const response = await fetch(short, {credentials:'omit', signal:AbortSignal.timeout(10000)});
+    if (!response.ok) throw Error('短链访问失败，请改用网页版链接');
+    const html = await response.text();
+    const target = html.match(/\bvar\s+url\s*=\s*['"]([^'"]+)['"]/)?.[1] || response.url;
+    const canonical=target.replaceAll('\\/', '/').replaceAll('\\u0026', '&');
+    if(new URL(canonical).hostname==='m.tb.cn')throw Error('短链未解析，请粘贴网页链接');
+    return canonical;
   }
 
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -180,5 +194,5 @@ globalThis.Seller = (() => {
       await pause(1200);
     }
   }
-  return {parse, resolve, scan, profile, reviews, reviewStats};
+  return {parse, resolveAny, resolve, scan, profile, reviews, reviewStats};
 })();
