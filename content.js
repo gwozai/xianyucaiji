@@ -254,10 +254,16 @@ async function execute(request) {
       sendProgress(sent,sent+failed,'Webhook 已推送 '+sent+' 件，失败 '+failed+' 件');
     }
     let result = await Collection.run(request, {
-      onProduct:request.token ? pushProduct : null,
-      store: chrome.storage.local, reviews: Seller.reviews,
+      onProduct:request.remote ? async (batchId,id,related,row)=>{
+        const {recommendations,...product}=row;
+        if(recommendations)product.recommendedIds=recommendations.map(p=>p.id);
+        // The worker replays missed rows from extension storage before completion.
+        await chrome.runtime.sendMessage({action:'remotePart',batchId,product}).catch(()=>{});
+      } : request.token ? pushProduct : null,
+      store: chrome.storage.local, reviews: (...args)=>Seller.reviews(...args,request.feeds),
       scan: request.seller ? (limit, saved, ms) => Seller.scan(request.seller, limit, saved, sendProgress, ms) : scanPages, detail: fetchProductDetail, progress: sendProgress
     });
+    if(request.remote)return {success:true,batchId:result.batchId};
     const outputs = [];
     if (request.uploadTicket) {
       outputs.push(await uploadImages(result));

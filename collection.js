@@ -1,6 +1,7 @@
 // Shared by the search tab and the popup. Each keyword/mode owns one resumable batch.
 globalThis.Collection = (() => {
-  const key = ({keyword, collectDetail, seller, item}) => item ? "item:" + item.id : seller ? "seller:" + seller.id + ":" + !!collectDetail : 'job:' + JSON.stringify([keyword.trim(), !!collectDetail]);
+  const localKey = ({keyword, collectDetail, seller, item}) => item ? "item:" + item.id : seller ? "seller:" + seller.id + ":" + !!collectDetail : 'job:' + JSON.stringify([keyword.trim(), !!collectDetail]);
+  const key = job => (job.remote ? 'desk:' : '')+localKey(job);
   const rowKey = (job, id) => key(job) + ':' + id;
 
   const relatedKey=(job,id)=>key(job)+':related:'+id;
@@ -62,7 +63,7 @@ globalThis.Collection = (() => {
     const resume = options.mode === 'resume';
     if (resume && !previous) throw Error('该关键词和采集模式没有断点');
     const job = resume ? previous : {
-      batchId: crypto.randomUUID(), ...(options.item ? {item:options.item} : {}), ...(options.seller ? {seller:options.seller} : {}), keyword: options.keyword, collectDetail: !!options.collectDetail,
+      ...(options.remote?{remote:true}:{}), batchId: options.remoteBatch || crypto.randomUUID(), ...(options.item ? {item:options.item} : {}), ...(options.seller ? {seller:options.seller} : {}), keyword: options.keyword, collectDetail: !!options.collectDetail,
       incremental: options.mode === 'incremental', pageCount: options.pageCount,
       page: 0, scanned: false, ids: [], skipped: [], finished: false
     };

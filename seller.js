@@ -89,8 +89,9 @@ globalThis.Seller = (() => {
     return {positive:count('好评'), negative:count('差评'), withImages:count('有图'), fromBuyers:count('来自买家')};
   }
 
-  async function reviews(seller, progress, checkpoint, delayMs) {
+  async function reviews(seller, progress, checkpoint, delayMs, flags={}) {
     for (const type of ['reviews','activity']) {
+      if (flags[type]===false) continue;
       if (seller[type]?.status === 'complete') continue;
       const expected = type==='reviews' ? seller.creditReviewCount : null;
       const previous = seller[type];
