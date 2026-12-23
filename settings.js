@@ -22,7 +22,7 @@
     opts.push(el('exportType').selectedOptions[0].text.split(' · ')[0]);
     el('prefRecap').textContent=opts.join('  ·  ');
     el('prefBrief').textContent=el('mode').selectedOptions[0].text+' · '+el('delay').value+' 秒 · '+opts.at(-1);
-    el('destinations').textContent=[el('cloud').checked?'本次上传 PicUI':'',el('autoHook').checked?'推送至 '+el('hookHost').textContent:''].filter(Boolean).join('  /  ');
+    el('destinations').textContent=[el('deskReturn').checked?'自动回传工作台':'',el('cloud').checked?'本次上传 PicUI':'',el('autoHook').checked?'推送至 '+el('hookHost').textContent:''].filter(Boolean).join('  /  ');
   }
   for(const id of ['bySeller','byKeyword','byItem','cloud'])el(id).addEventListener('click',recap);
   el('cloud').addEventListener('change',recap);
@@ -43,6 +43,7 @@
       if(node.type==='checkbox')node.checked=values[k];
       else node.value=k==='delayMs'?values[k]/1000:values[k];
     }
+    el('deskReturn').checked=!!agent?.returnResults;
     el('related').onchange();
     recap();
     const pending=Object.keys(changes).length;

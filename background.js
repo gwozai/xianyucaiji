@@ -47,7 +47,7 @@ function handleRequest(request, sender, sendResponse) {
             !(request.related ? job.relatedIds : job.ids)?.includes(id)) throw Error('商品记录已变化');
         const {recommendations,...product} = row;
         if (recommendations) product.recommendedIds = recommendations.map(p=>p.id);
-        return postBatch(target.address, {
+        return deliverBatch(target, {
           event:'product.saved', batchId:job.batchId, keyword:job.keyword,
           seller:job.seller && {id:job.seller.id,name:job.seller.name},
           products:[product],
@@ -57,7 +57,7 @@ function handleRequest(request, sender, sendResponse) {
       await chrome.storage.session.remove(token);
       const result = await Collection.read(chrome.storage.local, target);
       if (!result?.finished || result.batchId !== request.batchId) throw Error('批次已变更或未完成');
-      return postBatch(target.address, {...result,event:'batch.completed',products:[]});
+      return deliverBatch(target, {...result,event:'batch.completed',products:[]});
     })().then(status => sendResponse({status}), e => sendResponse({error: e.message}));
     return true;
   }

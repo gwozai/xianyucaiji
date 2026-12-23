@@ -189,7 +189,9 @@ document.addEventListener('DOMContentLoaded', () => {
 
   async function history(send,archive=false) {
     try {
-      const address = send ? await authorize() : null;
+      const desk=send?(await chrome.storage.local.get('fishAgent')).fishAgent:null;
+      const deskId=desk?.returnResults&&desk.token?desk.id:null;
+      const address=send&&!deskId?await authorize():null;
       const options = await selection();
       const result = await Collection.read(chrome.storage.local, options);
       if (!result) throw Error('没有匹配的本地批次');
@@ -199,7 +201,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       if (!send) return Collection.download(result);
       if (!result.finished) throw Error('任务尚未完成，请先恢复');
-      const status = await postBatch(address, result);
+      const status = await deliverBatch({address,deskId},result);
       log('已发送 HTTP ' + status + '，' + summary(result));
     } catch (e) { log(e.message); }
   }
@@ -256,6 +258,12 @@ document.addEventListener('DOMContentLoaded', () => {
       const secret = cloud ? readPicToken() : '';
       if (cloud && !secret) throw Error('请填入 PicUI Token');
       const hook = hookSettings();
+      const {fishAgent:desk}=await chrome.storage.local.get('fishAgent');
+      const deskId=desk?.returnResults&&desk.token?desk.id:null;
+      if(deskId&&hook.address){
+        const u=new URL(hook.address);
+        if(u.origin===desk.address&&u.pathname.startsWith('/webhook/xianyu/'))hook.enabled=false;
+      }
       if ($('hook').value.trim()) throw Error('请先保存新 Webhook 地址，或清空输入框');
       const address = (hook.enabled || cloud) ? await authorize(cloud, hook.enabled ? hook.address : null) : null;
       if (sellerMode && !seller) await identify();
@@ -292,10 +300,10 @@ document.addEventListener('DOMContentLoaded', () => {
         $('cloud').checked=false;
         $('cloud').dispatchEvent(new Event('change'));
       }
-      if (address) {
+      if (address||deskId) {
         token = crypto.randomUUID();
         await chrome.storage.session.set({['delivery:' + tabId]: {
-          ...options, token, tabId, address, expires: Date.now() + 86400000
+          ...options, token, tabId, deskId, address, expires: Date.now() + 86400000
         }});
         $('hook').value = '';
       }

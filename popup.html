@@ -3,21 +3,24 @@
 <header><svg width="46" height="38" viewBox="0 0 46 38" fill="none" aria-hidden="true">
 <path d="M3 9L14 15Q29 0 43 19Q29 38 14 23L3 29Q6 19 3 9" fill="#ffd24a" stroke="#122e38" stroke-width="2.4" stroke-linejoin="round"/>
 <path d="M25 10Q19 20 25 28M33 21Q37 24 40 20" stroke="#122e38" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="16" r="2.2" fill="#122e38"/><circle cx="41" cy="5" r="2.4" stroke="#138272" stroke-width="1.8"/></svg>
-<h1>闲鱼采集器</h1><small>v2.5.1</small><button id="prefsBtn" aria-expanded="false" aria-controls="prefsPane">设置</button></header>
+<h1>闲鱼采集器</h1><small>v2.6.0</small><button id="prefsBtn" aria-expanded="false" aria-controls="prefsPane">设置</button></header>
 <div id="home">
 <nav id="modeBar"><button id="deskMode">工作台</button><button id="soloMode">独立采集</button></nav>
 <section id="pairPanel">
 <div class="pairCard"><h2 id="pairState">正在查找本机工作台…</h2><p id="pairInfo"></p><div id="liveStatus"></div><small id="loginHint" style="color:#c7dcd8"></small></div>
+<div id="linkBox">
+<label>工作台授权链接<input type="password" id="remoteAddr" autocomplete="off" placeholder="粘贴 Flask 复制的完整授权链接"></label>
+<p id="linkInfo">在工作台「系统设置 → 设备连接」复制链接。</p>
+<button class="sun" id="remotePair" disabled>授权并连接</button>
+</div>
 <div id="unpaired">
-<button class="sun" id="localPair">一键连接本机</button>
-<details id="remoteBox"><summary>远程配对与设备名称</summary><label>设备名称<input id="deviceLabel" maxlength="48" placeholder="我的 Chrome"></label>
-
-<label>工作台地址或配对链接<input id="remoteAddr" placeholder="http://电脑 IP:8787" autocomplete="off"></label>
-<label>配对码<input id="remoteCode" inputmode="numeric" maxlength="6" placeholder="6 位数字"></label>
-<button id="remotePair">确认配对</button></details></div>
+<details id="remoteBox"><summary>本机直连与设备名称</summary><label>设备名称<input id="deviceLabel" maxlength="48" placeholder="我的 Chrome"></label>
+<button id="localPair">一键连接本机</button></details></div>
 <div id="paired" hidden>
 <button class="sun" id="goDesk">打开采集中心</button>
 <div class="shortcuts"><button id="pageItem">采集当前商品</button><button id="pageSeller">采集当前商家</button></div>
+<label class="toggle"><input type="checkbox" id="deskReturn">独立采集自动回传工作台</label>
+<button id="upgradeLink">使用授权链接更新权限</button>
 <p id="deskUpdate"></p></div>
 <output id="pairFeedback" aria-live="polite"></output>
 </section>
@@ -73,8 +76,8 @@
 </div>
 </section>
 </details>
-<details name="choice"><summary>Webhook 推送<small id="hookBrief">未配置</small></summary><label class="toggle" id="hookRow" hidden><input type="checkbox" id="autoHook">Webhook 逐件推送<small id="hookHost"></small></label>
-<p>只对独立采集生效。逐件推送，完成后发送汇总。同步的新地址默认暂停，确认后再开启。</p>
+<details name="choice"><summary>外部 Webhook 推送<small id="hookBrief">未配置</small></summary><label class="toggle" id="hookRow" hidden><input type="checkbox" id="autoHook">Webhook 逐件推送<small id="hookHost"></small></label>
+<p>可选，工作台回传无需填写。逐件推送，完成后发送汇总。同步的新地址默认暂停，确认后再开启。</p>
 <input id="hook" type="password" aria-label="Webhook 地址" placeholder="https://…/webhook/…" autocomplete="off">
 <div class="tokenActions"><button id="saveHook">保存并启用</button><button id="testHook">测试连接</button><button id="forgetHook" hidden>清除地址</button></div>
 <output id="hookStatus" aria-live="polite"></output>

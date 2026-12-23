@@ -8,3 +8,17 @@ async function postBatch(address, result) {
   if (!response.ok) throw Error('Webhook HTTP ' + response.status);
   return response.status;
 }
+
+// Resolve the paired device at send time. Never forward its token to an external hook.
+async function deliverBatch(target,result){
+  if(!target.deskId)return postBatch(target.address,result);
+  const {fishAgent:a}=await chrome.storage.local.get('fishAgent');
+  if(!a?.token||a.id!==target.deskId||!a.returnResults)throw Error('工作台已断开或已停止回传');
+  const response=await fetch(new URL('/api/device/events',a.address),{
+    method:'POST',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(20000),
+    headers:{'Content-Type':'application/json','X-Fish-Desk':'1','X-Fish-Device':a.id,Authorization:'Bearer '+a.token},
+    body:JSON.stringify(result)
+  });
+  if(!response.ok)throw Error('工作台回传失败 HTTP '+response.status);
+  return target.address?postBatch(target.address,result):response.status;
+}
