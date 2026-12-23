@@ -38,7 +38,7 @@ function connect(c){
     }
     if(msg.type==='registered'){
       chrome.storage.local.set({deskVersion:msg.version||''});
-      c.live=true;c.failures=0;
+      c.live=true;c.failures=0;drainResults(true);
       queueSync(c);
       pulse(c);
     }else if(msg.type==='offer'){
@@ -62,6 +62,7 @@ async function fallback(c){
   c.claiming=true;c.lastHttp=Date.now();
   try{
     const result=await http(c,'claim');
+    drainResults(true);
     queueSync(c);
     if(client===c&&result.job)runTask(c,result.job);
     else if(!c.live)report(result.paused?'队列暂停':'HTTP 兜底 · 等待重连');
@@ -77,6 +78,7 @@ function pulse(c){
   if(c!==client)return;
   if(c.socket&&Date.now()-c.last>50000)c.socket.close();
   const live=c.live&&c.socket?.readyState===WebSocket.OPEN;
+  if(live&&(!c.nextDrain||Date.now()>=c.nextDrain)){c.nextDrain=Date.now()+18000;drainResults()}
   if(live&&c.nextSync&&Date.now()>=c.nextSync)queueSync(c);
   if(task){
     if(task.c!==c||task.lost)return;

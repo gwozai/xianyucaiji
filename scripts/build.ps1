@@ -53,6 +53,7 @@ function Copy-FilesToTarget([string]$targetDir) {
     "credentials.js",
     "exporters.js",
     "webhook.js",
+    "outbox.js",
     "content.js",
     "popup.html",
     "popup.js",

@@ -260,9 +260,33 @@ document.addEventListener('DOMContentLoaded', () => {
       const hook = hookSettings();
       const {fishAgent:desk}=await chrome.storage.local.get('fishAgent');
       const deskId=desk?.returnResults&&desk.token?desk.id:null;
-      if(deskId&&hook.address){
-        const u=new URL(hook.address);
-        if(u.origin===desk.address&&u.pathname.startsWith('/webhook/xianyu/'))hook.enabled=false;
+      if(deskId){
+        hook.enabled=false;
+        if(!resume&&!cloud){
+          let online=false;
+          try{
+            const probe=await fetch(desk.address+'/api/discover',{redirect:'error',credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(2000)});
+            online=(await probe.json()).service==='fishdesk';
+          }catch{}
+          if(online){
+            const kind=single?'item':sellerMode?'seller':'keyword';
+            const target=single?$('itemLink').value:sellerMode?$('share').value:keywordInput.value;
+            if(!target.trim())throw Error('请先填写采集目标');
+            const body={agent:desk.id,kind,target,mode:$('mode').value,
+              pageCount:+$('pageCount').value,startPage:+$('startPage').value,
+              delayMs:Math.round(1000*+$('delay').value),collectDetail:single||collectDetailCheckbox.checked,
+              relatedLimit:$('relatedCount').disabled?0:+$('relatedCount').value};
+            log('正在提交到工作台…');
+            const r=await fetch(desk.address+'/api/collections',{method:'POST',redirect:'error',credentials:'omit',
+              headers:{'Content-Type':'application/json','X-Fish-Desk':'1',Authorization:'Bearer '+desk.token},
+              body:JSON.stringify(body),signal:AbortSignal.timeout(9000)})
+              .catch(()=>{throw Error('提交未确认，请在工作台检查任务，避免重复采集')});
+            const data=await r.json().catch(()=>({}));
+            if(!r.ok||!data.id)throw Error(data.error||'工作台拒绝任务，请检查设备权限');
+            return log('任务 #'+data.id+(data.duplicate?' 已在队列':' 已提交至工作台')+' · 结果自动入库');
+          }
+          log('工作台离线，先在本机采集，恢复连接后自动补传');
+        }
       }
       if ($('hook').value.trim()) throw Error('请先保存新 Webhook 地址，或清空输入框');
       const address = (hook.enabled || cloud) ? await authorize(cloud, hook.enabled ? hook.address : null) : null;

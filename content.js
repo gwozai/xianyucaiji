@@ -255,7 +255,7 @@ async function execute(request) {
         if (!reply?.status) throw Error(reply?.error || '未收到响应');
         sent++;
       } catch { failed++; }
-      sendProgress(sent,sent+failed,'Webhook 已推送 '+sent+' 件，失败 '+failed+' 件');
+      sendProgress(sent,sent+failed,'已处理回传 '+sent+' 件，失败 '+failed+' 件');
     }
     let result = await Collection.run(request, {
       onProduct:request.remote ? async (batchId,id,related,row)=>{
@@ -274,13 +274,13 @@ async function execute(request) {
       result=await Collection.read(chrome.storage.local,request);
     }
     if (request.token) {
-      let message='Webhook 已推送 '+sent+' 件，失败 '+failed+' 件'+(failed?'，可手动重发整批':'');
+      let message='已处理回传 '+sent+' 件，失败 '+failed+' 件'+(failed?'，可手动重发整批':'');
       try {
         const reply = await chrome.runtime.sendMessage({
           action: 'deliver', token: request.token, batchId: result.batchId
         });
         if (!reply?.status) throw Error(reply?.error || '未收到响应');
-        message+='，汇总 HTTP '+reply.status;
+        message=reply.status===202?'结果已保存，工作台确认后自动移出待传队列':message+'，汇总 HTTP '+reply.status;
       } catch (e) { message+='，汇总发送失败，可手动重发：'+e.message; }
       outputs.push(message);
       await chrome.storage.local.set({['receipt:' + Collection.key(request)]: {batchId: result.batchId, message}});

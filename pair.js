@@ -1,16 +1,31 @@
 (()=>{
  const el=id=>document.getElementById(id);
  const local='http://127.0.0.1:8787';
- const message=s=>el('pairFeedback').textContent=s;
- let current,detected=false,editing=false;
- function mode(solo){
-   el('standalone').hidden=!solo;el('pairPanel').hidden=solo;
-   el('soloMode').setAttribute('aria-pressed',solo);el('deskMode').setAttribute('aria-pressed',!solo);
-   localStorage.setItem('fishMode',solo?'solo':'desk');
+ const message=s=>{el('connectFeedback').textContent=el('pairFeedback').textContent=s};
+ let current,editing=false;
+ el('connectDesk').onclick=()=>{
+   el('prefsBtn').click();el('connection').closest('details').open=true;
+ };
+ async function pending(){
+   const store=chrome.storage.local;
+   const keys=store.getKeys?await store.getKeys():Object.keys(await store.get(null));
+   const all=keys.filter(k=>k.startsWith('fishOut:'));
+   const n=all.filter(k=>k.startsWith('fishOut:'+current?.id+':')).length;
+   const {fishDeliveryError:err}=await store.get('fishDeliveryError');
+   el('pending').textContent=all.length?'待传 '+n+' 条'+(all.length>n?' · 其他设备暂存 '+(all.length-n)+' 条':'')+(err?.id===current?.id&&n?' · '+err.message:''):'';
  }
- el('soloMode').onclick=()=>mode(true);
- el('deskMode').onclick=()=>mode(false);
- mode(localStorage.getItem('fishMode')==='solo');
+ async function availability(){
+   const a=current;
+   let online=false;
+   if(a?.token)try{
+     const r=await fetch(new URL('/api/discover',a.address),{credentials:'omit',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(1800)});
+     online=(await r.json()).service==='fishdesk';
+   }catch{}
+   if(current?.id!==a?.id)return;
+   el('liveStatus').hidden=!!a&&!online;
+   el('pairState').textContent=!a?'本机采集':!a.returnResults?'本机采集 · 已暂停回传':online?'工作台在线':'离线采集 · 联网后补传';
+ }
+ setInterval(availability,12000);
  el('deviceLabel').value=(navigator.platform.includes('Mac')?'Mac':navigator.platform.includes('Win')?'Windows':'我的')+' Chrome';
  async function display(){
    const {fishAgent:a,fishStatus,deskVersion,fishCount}=await chrome.storage.local.get(['fishAgent','fishStatus','deskVersion','fishCount']);
@@ -20,9 +35,10 @@
    el('deskReturn').disabled=!a?.token;
    el('upgradeLink').textContent=editing?'取消更新':'使用授权链接更新权限';
    el('paired').hidden=!a;el('unpaired').hidden=!!a;
-   el('pairState').textContent=a?(a.label||'已连接旧版工作台'):detected?'发现本机鱼集工作台':'连接鱼集工作台';
-   el('pairInfo').textContent=a?new URL(a.address).host+'　今日已处理 '+(fishCount?.day===new Date().toLocaleDateString()?fishCount.n:0)+' 件':detected?'确认后允许工作台在后台打开闲鱼页面，采集并回传公开数据。':'粘贴一次链接，自动接收采集任务并回传结果。';
+   el('goDesk').hidden=!a;el('connectDesk').hidden=!!a;
+   el('pairInfo').textContent=a?new URL(a.address).host+' · 今日 '+(fishCount?.day===new Date().toLocaleDateString()?fishCount.n:0)+' 件':'无需配对即可使用';
    el('liveStatus').textContent=a?(fishStatus||'正在连接…'):'';
+   pending();availability();
    el('deskUpdate').textContent=deskVersion&&deskVersion!==chrome.runtime.getManifest().version?'工作台版本 '+deskVersion+'，请检查更新。':'';
  }
  async function request(origin,path,values,token){
@@ -66,13 +82,13 @@
      message('正在连接…');
      const {id,token,label,version,full}=await request(url.origin,'/api/pair',{label:el('deviceLabel').value.trim(),ticket,code,existing:existing?.id},existing?.token);
      if(!id||!token)throw Error('工作台不支持配对，请先升级');
-     const data={fishAgent:{id,address:url.origin,token,label,returnResults:!!ticket},deskVersion:version,fishSyncRequest:Date.now()};
+     const data={fishAgent:{id,address:url.origin,token,label,returnResults:true},deskVersion:version,fishSyncRequest:Date.now()};
      if(!existing)data.fishStatus='正在连接…';
      if(full&&ticket)data.fishTrust=id;
      editing=false;
      await chrome.storage.local.set(data);
      el('remoteAddr').value='';
-     message(ticket?'已授权，任务和结果自动同步。':'配对成功，下次将自动连接。');await display();
+     message('已连接，任务和结果自动同步。');await display();el('prefsBtn').click();message('');
    }catch(e){message(e.message==='Failed to fetch'?'连接失败，请检查服务地址和网络。':e.message)}
    finally{el('localPair').disabled=false;el('remoteAddr').oninput()}
  }
@@ -114,13 +130,17 @@
      }
      const parsed=Seller.parse(target,kind==='item');
      if(!parsed.id)throw Error('请打开对应的闲鱼页面');
-     const url=new URL(current.address);
-     const r=await request(url.origin,'/api/collections',{kind,target:parsed.id,agent:current.id},current.token||url.pathname.split('/').at(-1));
-     message('任务 #'+r.id+(r.duplicate?' 已在队列':' 已提交'));
+     el(kind==='item'?'byItem':'bySeller').click();
+     const field=el(kind==='item'?'itemLink':'share');
+     field.value=target;field.dispatchEvent(new Event('input'));
+     el('startCollect').click();
    }catch(e){message(e.message)}
  }
  el('pageItem').onclick=()=>quick('item');el('pageSeller').onclick=()=>quick('seller');
- chrome.storage.onChanged.addListener(changes=>{if(changes.fishAgent||changes.fishStatus||changes.deskVersion)display()});
+ chrome.storage.onChanged.addListener(changes=>{
+   if(changes.fishAgent||changes.deskVersion||changes.fishCount)display();
+   if(changes.fishStatus)el('liveStatus').textContent=changes.fishStatus.newValue||'';
+   if(changes.fishDeliveryError||Object.keys(changes).some(k=>k.startsWith('fishOut:')))pending();
+ });
  display();
- fetch(local+'/api/discover',{credentials:'omit',redirect:'error',signal:AbortSignal.timeout(1500)}).then(r=>r.json()).then(data=>{detected=data.service==='fishdesk';display()}).catch(()=>{});
 })();

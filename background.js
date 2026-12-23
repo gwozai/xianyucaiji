@@ -1,4 +1,4 @@
-importScripts('collection.js', 'webhook.js', 'insights.js','image-fetch.js','picui.js');
+importScripts('collection.js', 'webhook.js','outbox.js', 'insights.js','image-fetch.js','picui.js');
 chrome.tabs.onRemoved.addListener(tabId=>chrome.storage.session.remove(['picTicket:'+tabId,'delivery:'+tabId]));
 let activeTabs = new Set();
 
@@ -47,7 +47,7 @@ function handleRequest(request, sender, sendResponse) {
             !(request.related ? job.relatedIds : job.ids)?.includes(id)) throw Error('商品记录已变化');
         const {recommendations,...product} = row;
         if (recommendations) product.recommendedIds = recommendations.map(p=>p.id);
-        return deliverBatch(target, {
+        return enqueueResult(target, {
           event:'product.saved', batchId:job.batchId, keyword:job.keyword,
           seller:job.seller && {id:job.seller.id,name:job.seller.name},
           products:[product],
@@ -57,7 +57,7 @@ function handleRequest(request, sender, sendResponse) {
       await chrome.storage.session.remove(token);
       const result = await Collection.read(chrome.storage.local, target);
       if (!result?.finished || result.batchId !== request.batchId) throw Error('批次已变更或未完成');
-      return deliverBatch(target, {...result,event:'batch.completed',products:[]});
+      return enqueueResult(target, {...result,event:'batch.completed',products:[]});
     })().then(status => sendResponse({status}), e => sendResponse({error: e.message}));
     return true;
   }

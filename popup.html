@@ -3,28 +3,15 @@
 <header><svg width="46" height="38" viewBox="0 0 46 38" fill="none" aria-hidden="true">
 <path d="M3 9L14 15Q29 0 43 19Q29 38 14 23L3 29Q6 19 3 9" fill="#ffd24a" stroke="#122e38" stroke-width="2.4" stroke-linejoin="round"/>
 <path d="M25 10Q19 20 25 28M33 21Q37 24 40 20" stroke="#122e38" stroke-width="2" stroke-linecap="round"/><circle cx="33" cy="16" r="2.2" fill="#122e38"/><circle cx="41" cy="5" r="2.4" stroke="#138272" stroke-width="1.8"/></svg>
-<h1>闲鱼采集器</h1><small>v2.6.0</small><button id="prefsBtn" aria-expanded="false" aria-controls="prefsPane">设置</button></header>
+<h1>闲鱼采集器</h1><small>v2.7.0</small><button id="prefsBtn" aria-expanded="false" aria-controls="prefsPane">设置</button></header>
 <div id="home">
-<nav id="modeBar"><button id="deskMode">工作台</button><button id="soloMode">独立采集</button></nav>
 <section id="pairPanel">
 <div class="pairCard"><h2 id="pairState">正在查找本机工作台…</h2><p id="pairInfo"></p><div id="liveStatus"></div><small id="loginHint" style="color:#c7dcd8"></small></div>
-<div id="linkBox">
-<label>工作台授权链接<input type="password" id="remoteAddr" autocomplete="off" placeholder="粘贴 Flask 复制的完整授权链接"></label>
-<p id="linkInfo">在工作台「系统设置 → 设备连接」复制链接。</p>
-<button class="sun" id="remotePair" disabled>授权并连接</button>
-</div>
-<div id="unpaired">
-<details id="remoteBox"><summary>本机直连与设备名称</summary><label>设备名称<input id="deviceLabel" maxlength="48" placeholder="我的 Chrome"></label>
-<button id="localPair">一键连接本机</button></details></div>
-<div id="paired" hidden>
-<button class="sun" id="goDesk">打开采集中心</button>
-<div class="shortcuts"><button id="pageItem">采集当前商品</button><button id="pageSeller">采集当前商家</button></div>
-<label class="toggle"><input type="checkbox" id="deskReturn">独立采集自动回传工作台</label>
-<button id="upgradeLink">使用授权链接更新权限</button>
-<p id="deskUpdate"></p></div>
+<button id="goDesk" hidden>打开工作台 ↗</button><button id="connectDesk">连接工作台</button>
+<small id="pending" role="status"></small>
 <output id="pairFeedback" aria-live="polite"></output>
 </section>
-<div id="standalone" hidden><nav><button id="bySeller" aria-pressed="true">商家主页</button><button id="byKeyword" aria-pressed="false">关键词搜索</button><button id="byItem" aria-pressed="false">单件商品</button></nav>
+<div id="standalone"><nav><button id="bySeller" aria-pressed="true">商家主页</button><button id="byKeyword" aria-pressed="false">关键词搜索</button><button id="byItem" aria-pressed="false">单件商品</button></nav>
 <section id="itemPanel" hidden>
 <label for="itemLink">商品链接或分享口令</label>
 <textarea id="itemLink" rows="3" placeholder="粘贴闲鱼商品详情页链接或整段分享文字"></textarea>
@@ -40,6 +27,7 @@
 <button id="startCollect">采集商家商品</button>
 <div id="progress" hidden><span class="progress-status"></span><span class="progress-text"></span><div class="bar"><div class="progress-fill"></div></div></div>
 <output id="status" aria-live="polite">可直接粘贴完整分享口令</output>
+<div class="shortcuts"><button id="pageItem">采集当前商品</button><button id="pageSeller">采集当前商家</button></div>
 <details><summary>历史与断点</summary>
 <button id="resumeJob">恢复断点 / 重试失败</button><p>下载当前商品、商家或关键词、相同详情选项的最近一批。</p><button id="saveArchive">导出图文档案</button> <button id="saveLast">下载 JSON</button>
 <button id="sendLast">发送最近一批</button></details>
@@ -51,11 +39,11 @@
 <details name="choice"><summary>采集与导出<small id="prefBrief">自动保存</small></summary>
 <div class="grid">
 <label>采集模式<select id="mode"><option value="full">全量采集</option><option value="incremental">增量采集</option></select></label>
-<label class="format">导出格式<select id="exportType"><option value="archive">ZIP · 图文档案</option><option value="json">JSON · 完整数据</option><option value="excel">Excel · 商品</option><option value="csv">CSV · 商品</option><option value="html">HTML · 商品</option><option value="none">仅本地保存</option></select></label>
+<label class="format">本地导出格式<select id="exportType"><option value="archive">ZIP · 图文档案</option><option value="json">JSON · 完整数据</option><option value="excel">Excel · 商品</option><option value="csv">CSV · 商品</option><option value="html">HTML · 商品</option><option value="none">仅本地保存</option></select></label>
 <label><span id="begin">起始页 / 批次</span><input type="number" id="startPage" min="1" max="100" value="1"></label>
 <label><span id="limit">结束页 / 批次</span><input type="number" min="1" max="100" value="5" id="pageCount"></label>
 <label class="interval">等待间隔（秒）<input id="delay" type="number" min="0.5" max="120" step="0.001" value="2"></label>
-<label>详情并发数<input type="number" min="1" max="5" value="2" id="concurrentCount"></label>
+<label>本地详情并发数<input type="number" min="1" max="5" value="2" id="concurrentCount"></label>
 </div>
 <label class="toggle"><input type="checkbox" checked id="collectDetail"><span>逐件采集商品详情</span><small>含全文和详情图</small></label>
 <div class="relatedRow">
@@ -65,7 +53,7 @@
 <small id="relatedHint">滚动读取一层推荐，重复商品只采一次</small>
 
 <output id="prefError" role="alert"></output></details>
-<details name="choice"><summary>图床<small>PicUI</small></summary><div class="cloudRow"><label class="toggle"><input id="cloud" type="checkbox">本次上传到 PicUI</label><button id="manage">管理图床</button></div>
+<details name="choice"><summary>图床<small>PicUI</small></summary><div class="cloudRow"><label class="toggle"><input id="cloud" type="checkbox">本次本地上传 PicUI</label><button id="manage">管理图床</button></div>
 <section id="credentials">
 <p>勾选后仅本次采集上传图片，保存密钥不会开启上传。</p>
 <input type="password" id="picToken" aria-label="PicUI Token" autocomplete="off" placeholder="输入 PicUI Token">
@@ -77,13 +65,26 @@
 </section>
 </details>
 <details name="choice"><summary>外部 Webhook 推送<small id="hookBrief">未配置</small></summary><label class="toggle" id="hookRow" hidden><input type="checkbox" id="autoHook">Webhook 逐件推送<small id="hookHost"></small></label>
-<p>可选，工作台回传无需填写。逐件推送，完成后发送汇总。同步的新地址默认暂停，确认后再开启。</p>
+<p>联网任务由工作台统一推送，未连接时可直接推送。逐件推送，完成后发送汇总。同步的新地址默认暂停，确认后再开启。</p>
 <input id="hook" type="password" aria-label="Webhook 地址" placeholder="https://…/webhook/…" autocomplete="off">
 <div class="tokenActions"><button id="saveHook">保存并启用</button><button id="testHook">测试连接</button><button id="forgetHook" hidden>清除地址</button></div>
 <output id="hookStatus" aria-live="polite"></output>
 </details>
 <details name="choice"><summary>工作台连接<small id="deviceBrief"></small></summary>
-<p id="deviceInfo"></p><button id="toDesk">查看连接</button> <button id="stopPair">断开此设备</button></details>
-<p class="note" id="vaultNote" role="status"></p>
+<p id="deviceInfo"></p><div id="connection"><div id="linkBox">
+<label>工作台授权链接<input type="password" id="remoteAddr" autocomplete="off" placeholder="粘贴 Flask 复制的完整授权链接"></label>
+<p id="linkInfo">在工作台「系统设置 → 设备连接」复制链接。</p>
+<button class="sun" id="remotePair" disabled>授权并连接</button>
+</div>
+<div id="unpaired">
+<details id="remoteBox"><summary>本机直连与设备名称</summary><label>设备名称<input id="deviceLabel" maxlength="48" placeholder="我的 Chrome"></label>
+<button id="localPair">一键连接本机</button></details></div>
+<div id="paired" hidden>
+
+<label class="toggle"><input type="checkbox" id="deskReturn">自动调度与断线补传</label>
+<button id="upgradeLink">使用授权链接更新权限</button>
+<p id="deskUpdate"></p></div>
+</div><output id="connectFeedback"></output> <button id="stopPair">断开此设备</button></details>
+<p id="credentialStatus"></p><p class="note" id="vaultNote" role="status"></p>
 <button id="trustVault" hidden>允许同步到这台工作台</button>
 </section></main><script src="credentials.js"></script><script src="collection.js"></script><script src="insights.js"></script><script src="seller.js"></script><script src="webhook.js"></script><script src="config.js"></script><script src="popup.js"></script><script src="pair.js"></script><script src="settings.js"></script></body></html>

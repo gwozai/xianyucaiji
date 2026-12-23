@@ -81,3 +81,16 @@ header small{margin:0;color:#667c80}
 #linkBox .sun{margin:5px 0 0}
 #linkInfo{overflow-wrap:anywhere}
 #upgradeLink{width:100%;font-size:13px}
+
+#pairPanel{position:relative;margin:12px 0}
+#pairPanel .pairCard{margin:0;padding:13px 14px;border-radius:12px}
+#pairState{font-size:15px;padding-right:95px}
+#pairInfo{margin:4px 0 0}
+#goDesk,#connectDesk{position:absolute;right:12px;top:12px;font-size:12px;background:#ffd855;color:#193935;padding:7px 10px}
+#pending:not(:empty){display:block;margin:7px 0;color:#956026}
+#pairFeedback:empty,#connectFeedback:empty,#liveStatus:empty{display:none}
+#standalone>nav{margin-top:8px}
+.shortcuts{margin-bottom:12px}
+.shortcuts button{font-size:12px}
+#connection .sun{background:#ffd855;width:100%;color:#163536}
+#credentialStatus{color:#086d5e;font-weight:600}
